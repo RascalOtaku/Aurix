@@ -406,8 +406,8 @@ SD.Game = {
       Rr.push(e.y + 0.5 + Math.sin(a) * 4, () => {
         const g = Rr.g, cx = x + Rr.ox() + Math.cos(a) * 4 * sc, cy = y - 20 * sc + Rr.oy() + Math.sin(a) * 3 * sc, rr = (e.r + 7) * sc;
         g.globalAlpha = up ? 0.75 : 0.2; g.strokeStyle = '#3ff0ff'; g.lineWidth = up ? 3 : 1;
-        g.beginPath(); g.ellipse(cx, cy, rr, rr * 0.9, 0, a - d.shield.arc * 0.75, a + d.shield.arc * 0.75); g.stroke();
-        g.globalAlpha = up ? 0.14 : 0.05; g.fillStyle = '#3ff0ff'; g.beginPath(); g.moveTo(cx, cy); g.ellipse(cx, cy, rr, rr * 0.9, 0, a - d.shield.arc * 0.75, a + d.shield.arc * 0.75); g.closePath(); g.fill();
+        g.beginPath(); g.ellipse(cx, cy, rr, rr * 0.9, 0, a - d.shield.arc, a + d.shield.arc); g.stroke(); // the arc it blocks, exactly
+        g.globalAlpha = up ? 0.14 : 0.05; g.fillStyle = '#3ff0ff'; g.beginPath(); g.moveTo(cx, cy); g.ellipse(cx, cy, rr, rr * 0.9, 0, a - d.shield.arc, a + d.shield.arc); g.closePath(); g.fill();
         g.globalAlpha = 1;
       });
     }

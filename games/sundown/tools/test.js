@@ -291,6 +291,14 @@ function stateHash(R) {
     let aimed = -1, fired = -1; SD.bus.on('sniperAim', () => { if (aimed < 0) aimed = R.t; }); SD.bus.on('sniperShot', () => { if (fired < 0) fired = R.t; });
     for (let i = 0; i < 60 * 6 && fired < 0; i++) { R.p.hp = 100; R.step(SD.blankInput()); }
     assert(aimed >= 0 && fired > aimed + 0.5, 'aim ' + aimed + ' fire ' + fired);
+    // cover: a rock between them stops a sniper round, and the same round lands without it
+    R.enemies.length = 0; R.bullets.length = 0; R.p.inv = 0;
+    const W = R.world; W.props.length = 0; const rock = W.add('RockSet', 550, 560); // only the rock on that line
+    const shoot = () => { R.p.hp = 100; R.p.inv = 0; R.enemyShoot(e, 0, { speed: e.d.bspeed, dmg: e.d.dmg, life: 1.2 }); for (let i = 0; i < 40; i++) R.updateBullets(SD.DT); };
+    e.x = 400; e.y = 560; shoot();
+    eq(R.p.hp, 100, 'cover stopped the round'); eq(R.bullets.length, 0, 'round died on the rock');
+    rock.dead = true; R.bullets.length = 0; shoot();
+    assert(R.p.hp < 100, 'without cover the round lands (hp ' + R.p.hp + ')');
     SD.bus.clear(); SD.Game.wire();
     void e;
   });
@@ -334,8 +342,9 @@ function stateHash(R) {
   await test('every new screen state draws on rainwire, before and after midnight', () => {
     const G = SD.Game; G.init(); G.setMap('rainwire'); G.draw();
     G.start('story'); autoplayGame(SD, G, 4); G.draw();
-    G.run.setPhase('shop'); G.draw(); G.run.leaveShop();
-    G.run.wave = 6; G.run.nextWave(); for (let i = 0; i < 60 * 9; i++) G.stepFrame(SD.DT, SD.blankInput()); G.draw();
+    G.run.setPhase('shop'); eq(G.state, 'shop'); G.draw(); G.state = 'play'; G.run.leaveShop();
+    G.run.wave = 6; G.run.nextWave(); for (let i = 0; i < 60 * 9; i++) { G.run.p.hp = 100; G.stepFrame(SD.DT, SD.blankInput()); }
+    eq(G.state, 'play'); assert(G.run.world.rift.on && G.run.isRift(), 'rift opened'); G.draw();
     G.setMap('sundown');
   });
 

@@ -666,11 +666,19 @@ SD.AI = {
     e.blink = (e.blink == null ? 3.5 : e.blink) - dt;
     if (e.blink <= 0 && !(e.charge > 0) && !(e.burst > 0)) {
       e.blink = SD.rng.range(3.4, 5.2) - ph * 0.5;
-      const a = SD.rng() * Math.PI * 2, r = SD.rng.range(140, 210);
-      R.emit('teleport', e, e.x, e.y);
-      e.x = R.p.x + Math.cos(a) * r; e.y = R.p.y + Math.sin(a) * r; R.world.pushOut(e);
-      e.flash = 0.25; e.cd = Math.min(e.cd, 0.35);
-      R.emit('blink', e);
+      // land somewhere around the player that is on the map and that the flow field reaches; else stay put
+      const W = R.world; let to = null;
+      for (let k = 0; k < 10 && !to; k++) {
+        const a = SD.rng() * Math.PI * 2, r = SD.rng.range(140, 210), q = { x: R.p.x + Math.cos(a) * r, y: R.p.y + Math.sin(a) * r, r: e.r };
+        if (q.x < 40 || q.y < 40 || q.x > W.w - 40 || q.y > W.h - 40) continue;
+        W.pushOut(q); if (W.reachable(q.x, q.y)) to = q;
+      }
+      if (to) {
+        R.emit('teleport', e, e.x, e.y);
+        e.x = to.x; e.y = to.y;
+        e.flash = 0.25; e.cd = Math.min(e.cd, 0.35);
+        R.emit('blink', e);
+      }
     }
     return SD.AI.reynolds(R, e, dt, c);
   },
