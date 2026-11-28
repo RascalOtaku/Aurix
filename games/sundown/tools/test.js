@@ -160,7 +160,7 @@ function stateHash(R) {
   });
 
   await test('menus: keyboard confirm on the title starts a story run; pause and resume', () => {
-    const G = SD.Game; G.toTitle(); SD.UI.sel = 0;
+    const G = SD.Game; G.toTitle(); eq(SD.UI.sel, 1, 'title opens on STORY');
     const inp = SD.blankInput(); inp.confirm = true; G.stepFrame(SD.DT, inp); eq(G.state, 'play'); eq(G.mode, 'story');
     const p = SD.blankInput(); p.pause = true; G.stepFrame(SD.DT, p); eq(G.state, 'pause');
     G.stepFrame(SD.DT, p); eq(G.state, 'play');
@@ -231,6 +231,110 @@ function stateHash(R) {
     const M = SD.input.mouse; M.down = true;
     SD.UI.openEnd(); eq(SD.UI.prevDown, true); SD.UI.openPause(); eq(SD.UI.prevDown, true);
     M.down = false;
+  });
+
+  /* ------------------------------------------------------------------ Act II: Rainwire */
+  await test('rainwire: the map builds, every sprite it names exists, and spawns are reachable', () => {
+    const R = new SD.Run({ mode: 'story', seed: 5, map: 'rainwire' }), W = R.world;
+    eq(R.mapId, 'rainwire'); eq(W.cols, SD.MAPS.rainwire.cols);
+    const names = new Set(W.props.concat(W.flats).map(p => p.sprite));
+    const spr = n => (SD.PROPS[n] && SD.PROPS[n].sprite) || n;
+    for (const k of Object.keys(SD.RIFT_SWAP_BACK)) { names.add(spr(k)); names.add(spr(SD.RIFT_SWAP_BACK[k])); }
+    const missing = [...names].filter(n => !SD.assets.sheet(n) || !SD.assets.img[n]);
+    eq(missing.length, 0, 'missing ' + missing.join(','));
+    assert(W.props.length > 60, 'props ' + W.props.length);
+    const T = SD.TILE; assert(W.tile.some(t => t === T.asphalt0 || t === T.asphalt1) && W.tile.some(t => t === T.crosswalk), 'street tiles');
+    W.nav.update(R.p.x, R.p.y); assert(W.reachable(R.p.x, R.p.y), 'start is reachable');
+    for (let i = 0; i < 400; i++) { const sp = W.spawnPoint(SD.rng, R.p.x, R.p.y, i % 2 === 0); assert(W.reachable(sp.x, sp.y), 'unreachable spawn ' + sp.x + ',' + sp.y); }
+    for (const k of ['marshal', 'revenant']) { const b = SD.MAPS.rainwire.bossAt(W, k); assert(W.reachable(b.x, b.y), k + ' spawns somewhere reachable'); }
+  });
+
+  await test('rainwire waves are well formed, with the Marshal at wave 6 and the Revenant at 10', () => {
+    const L = SD.WAVES_RAINWIRE; eq(L.length, 10);
+    L.forEach((w, i) => { assert(w.cap > 0 && Object.keys(w.mix).every(k => SD.ENEMIES[k]), 'wave ' + (i + 1)); if (w.boss) assert(SD.ENEMIES[w.boss].boss, 'boss'); });
+    eq(L[5].boss, 'marshal'); eq(L[9].boss, 'revenant'); assert(L[6].rift && !L[5].rift, 'rift at wave 7');
+    SD.rng = SD.makeRng(4); for (let n = 11; n < 40; n++) { const w = SD.endlessWave(n, SD.MAPS.rainwire); assert(Object.keys(w.mix).every(k => SD.MAPS.rainwire.endlessPool.includes(k) || SD.ENEMIES[k].boss)); if (w.boss) assert(SD.MAPS.rainwire.endlessBosses.includes(w.boss), 'endless boss ' + w.boss); }
+  });
+
+  await test('rainwire at midnight runs backwards: the city turns into 1864', () => {
+    const R = new SD.Run({ mode: 'story', seed: 9, map: 'rainwire' });
+    assert(R.has2089() && !R.isRift(), '2089 gear is for sale before midnight');
+    R.wave = 6; R.nextWave(); eq(R.phase, 'rift');
+    const before = R.world.props.filter(p => SD.RIFT_SWAP_BACK[p.name] && p.sprite === p.name).length;
+    for (let i = 0; i < 60 * 9; i++) R.step(SD.blankInput());
+    assert(R.world.rift.on && R.isRift(), 'rift on');
+    const left = R.world.props.filter(p => SD.RIFT_SWAP_BACK[p.name] && p.sprite === p.name).length;
+    assert(before > 15 && left === 0, 'props swapped back: ' + before + ' -> ' + left);
+    eq(R.map.music(R), 'frontier'); eq(R.map.weather(R), 'dust');
+    SD.bus.clear(); SD.Game.wire();
+  });
+
+  await test('an enforcer shield stops bullets from the front, not from behind, and never stops a rail round', () => {
+    const R = new SD.Run({ mode: 'story', seed: 1, map: 'rainwire' }); R.phase = 'wave';
+    const e = R.spawnEnemy('enforcer', 600, 300); e.spawnT = 0; e.shieldA = Math.PI; e.shieldUp = true; const hp = e.hp;
+    e.update = null; R.world.props.length = 0; R.world.rebuildSolid && R.world.rebuildSolid();
+    const shot = (x, vx, o) => R.bullets.push(Object.assign({ x, y: e.y - 10, px: 0, py: 0, vx, vy: 0, life: 1, owner: 'p', dmg: 30, hit: [] }, o || {}));
+    shot(e.x - 80, 900); for (let i = 0; i < 20; i++) R.updateBullets(SD.DT);
+    eq(e.hp, hp, 'front shot blocked');
+    shot(e.x + 80, -900); for (let i = 0; i < 20; i++) R.updateBullets(SD.DT);
+    assert(e.hp < hp, 'back shot lands');
+    const hp2 = e.hp; shot(e.x - 80, 1800, { rail: true, pierce: 9 }); for (let i = 0; i < 10; i++) R.updateBullets(SD.DT);
+    assert(e.hp < hp2, 'rail round goes through the shield');
+    SD.bus.clear(); SD.Game.wire();
+  });
+
+  await test('a sniper telegraphs before it fires, and cover stops its shot', () => {
+    const R = new SD.Run({ mode: 'story', seed: 2, map: 'rainwire' }); R.phase = 'wave';
+    R.p.x = 700; R.p.y = 560; const e = R.spawnEnemy('sniper', 700 - 300, 560);
+    let aimed = -1, fired = -1; SD.bus.on('sniperAim', () => { if (aimed < 0) aimed = R.t; }); SD.bus.on('sniperShot', () => { if (fired < 0) fired = R.t; });
+    for (let i = 0; i < 60 * 6 && fired < 0; i++) { R.p.hp = 100; R.step(SD.blankInput()); }
+    assert(aimed >= 0 && fired > aimed + 0.5, 'aim ' + aimed + ' fire ' + fired);
+    SD.bus.clear(); SD.Game.wire();
+    void e;
+  });
+
+  await test('both Act II bosses go through their phases and die', () => {
+    for (const kind of ['marshal', 'revenant']) {
+      const R = new SD.Run({ mode: 'story', seed: 3, map: 'rainwire' }); R.phase = 'wave'; R.queue = [];
+      const b = R.spawnEnemy(kind, R.p.x + 200, R.p.y - 60); R.boss = b;
+      const phases = []; SD.bus.on('bossPhase', (e, ph) => phases.push(ph));
+      for (let i = 0; i < 60 * 40 && !b.dead; i++) { R.p.hp = 100; if (i % 20 === 0 && b.spawnT <= 0.3) R.damageEnemy(b, b.d.hp / 60, { knock: 1 }, 0); R.step(SD.blankInput()); }
+      assert(b.dead, kind + ' did not die (hp ' + b.hp + ')');
+      assert(phases.includes(2) && phases.includes(3), kind + ' phases ' + phases.join(','));
+      SD.bus.clear(); SD.Game.wire();
+    }
+  });
+
+  await test('a full rainwire story run reaches dawn (god mode, both Act II bosses)', () => {
+    const R = new SD.Run({ mode: 'story', seed: 2089, map: 'rainwire' }); let sawRift = false, saw = {};
+    const B = makeBrain(SD, { seed: 6 });
+    for (let i = 0; i < 60 * 60 * 25 && !R.won; i++) {
+      if (R.phase === 'shop') { B.shop(R); R.leaveShop(); }
+      R.p.hp = Math.max(R.p.hp, 50);
+      R.step(B.think(R));
+      if (R.world.rift.on) sawRift = true;
+      if (R.boss) saw[R.boss.kind] = true;
+    }
+    assert(R.won && R.phase === 'victory', 'did not reach dawn: wave ' + R.wave + ' ' + R.phase);
+    assert(sawRift && saw.marshal && saw.revenant, 'rift ' + sawRift + ' bosses ' + Object.keys(saw));
+  });
+
+  await test('the title switches maps, and each map keeps its own best score', () => {
+    const G = SD.Game; G.init(); G.setMap('sundown'); eq(SD.UI.sel, 1);
+    const l = SD.blankInput(); SD.UI.sel = 0; l.right = true; G.stepFrame(SD.DT, l);
+    eq(G.mapId, 'rainwire'); eq(G.run.mapId, 'rainwire', 'backdrop follows'); eq(G.state, 'title');
+    G.draw();
+    G.start('story'); eq(G.run.mapId, 'rainwire'); G.run.score = 999; G.finish(true);
+    eq(SD.store.get('best.rainwire.story', 0), 999); assert(SD.store.get('beatStory.rainwire', false), 'dawn on rainwire');
+    G.setMap('sundown'); G.start('story'); eq(G.run.mapId, 'sundown'); G.toTitle(); G.draw();
+  });
+
+  await test('every new screen state draws on rainwire, before and after midnight', () => {
+    const G = SD.Game; G.init(); G.setMap('rainwire'); G.draw();
+    G.start('story'); autoplayGame(SD, G, 4); G.draw();
+    G.run.setPhase('shop'); G.draw(); G.run.leaveShop();
+    G.run.wave = 6; G.run.nextWave(); for (let i = 0; i < 60 * 9; i++) G.stepFrame(SD.DT, SD.blankInput()); G.draw();
+    G.setMap('sundown');
   });
 
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));

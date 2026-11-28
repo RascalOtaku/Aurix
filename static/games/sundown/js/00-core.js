@@ -16,6 +16,7 @@ SD.dist2 = (ax, ay, bx, by) => (bx - ax) * (bx - ax) + (by - ay) * (by - ay);
 SD.ang = (ax, ay, bx, by) => Math.atan2(by - ay, bx - ax);
 SD.approach = (v, t, d) => (v < t ? Math.min(v + d, t) : Math.max(v - d, t));
 SD.wrapAng = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+SD.turnTo = (a, target, step) => { const d = SD.wrapAng(target - a); return Math.abs(d) <= step ? target : SD.wrapAng(a + Math.sign(d) * step); };
 SD.ease = { out: t => 1 - (1 - t) * (1 - t), inOut: t => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), outBack: t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2) };
 
 /* The packs render 8 directions, row 0 facing the camera (south) and turning clockwise seen from

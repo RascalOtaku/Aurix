@@ -67,8 +67,9 @@ TARGET = {
     "StreetKiosk": 70, "StreetLamp": 100, "TrashPile": 48, "VendingMachine": 64,
 }
 PERSON_H = 52            # characters: height in world px
-BIG = {"Reynolds": 74}   # boss variants drawn bigger
-FLASH = {"Prospector", "Outlaw", "Rustler", "Bandit", "Reynolds", "Glitch", "HoverDrone", "Bartender"}
+BIG = {"Reynolds": 74, "Marshal": 78}   # boss variants drawn bigger
+FLASH = {"Prospector", "Outlaw", "Rustler", "Bandit", "Reynolds", "Glitch", "HoverDrone", "Bartender",
+         "Enforcer", "Sharpshooter", "Marshal", "SecurityCam"}
 
 FONT_FILES = ["rainwire_mono_1x.fnt", "rainwire_mono_1x.png", "rainwire_mono_2x.fnt", "rainwire_mono_2x.png"]
 
@@ -160,7 +161,9 @@ def parse_fnt(text: str) -> dict:
 # --------------------------------------------------------------------------- ground tiles
 T = 32
 TILE_NAMES = ["dirt0", "dirt1", "dirt2", "dirt3", "pebbles", "grass0", "grass1", "rut_h", "rut_v",
-              "sand", "rift0", "rift1", "rift_grid", "plank", "crack", "scorch"]
+              "sand", "rift0", "rift1", "rift_grid", "plank", "crack", "scorch",
+              # Rainwire 2089 street
+              "asphalt0", "asphalt1", "sidewalk", "lane_h", "lane_v", "crosswalk", "puddle", "grate", "kerb"]
 
 
 def _noise_tile(rng, base, var, speck=None, n_speck=0):
@@ -179,6 +182,63 @@ def _noise_tile(rng, base, var, speck=None, n_speck=0):
             if rng.random() < 0.4 and x + 1 < T:
                 px[x + 1, y] = c
     return im
+
+
+def _street_tiles(rng) -> list:
+    """Rainwire 2089 ground: wet asphalt, paving, lane paint, a crosswalk, a puddle with neon in it, a grate."""
+    tar = (30, 30, 40, 255)
+    out = []
+    for i in range(2):
+        out.append(_noise_tile(rng, (tar[0] + i * 3, tar[1] + i * 3, tar[2] + i * 4, 255), 4,
+                               [(46, 46, 60, 255), (22, 22, 30, 255), (58, 54, 72, 255)], 22 + i * 10))
+    side = _noise_tile(rng, (62, 60, 72, 255), 4, [(74, 72, 86, 255), (50, 48, 58, 255)], 14)
+    d = ImageDraw.Draw(side)
+    d.line([(0, 15), (T - 1, 15)], fill=(44, 42, 52, 255))
+    d.line([(15, 0), (15, 15)], fill=(44, 42, 52, 255))
+    d.line([(7, 16), (7, T - 1)], fill=(44, 42, 52, 255))
+    d.line([(23, 16), (23, T - 1)], fill=(44, 42, 52, 255))
+    out.append(side)
+    for horiz in (True, False):
+        ln = _noise_tile(rng, tar, 4, [(46, 46, 60, 255)], 18)
+        d = ImageDraw.Draw(ln)
+        for k in range(4, 22):
+            p = [(k, 15), (k, 16)] if horiz else [(15, k), (16, k)]
+            for q in p:
+                if rng.random() < 0.9:
+                    d.point(q, fill=(214, 176, 60, 255))
+        out.append(ln)
+    cw = _noise_tile(rng, tar, 4, [(46, 46, 60, 255)], 12)
+    d = ImageDraw.Draw(cw)
+    for x0 in (2, 18):
+        d.rectangle([x0, 1, x0 + 11, T - 2], fill=(196, 198, 206, 255))
+        for _ in range(18):
+            d.point((rng.randrange(x0, x0 + 12), rng.randrange(1, T - 1)), fill=(150, 150, 162, 255))
+    out.append(cw)
+    pd = _noise_tile(rng, tar, 4, [(46, 46, 60, 255)], 10)
+    px = pd.load()
+    for y in range(T):
+        for x in range(T):
+            dd = (((x - 16) / 14) ** 2 + ((y - 16) / 9) ** 2) ** 0.5
+            if dd < 1:
+                band = (x + y // 2) % 9
+                col = (255, 46, 196) if band < 2 else (0, 220, 255) if band < 3 else (18, 18, 30)
+                k = 0.35 + 0.4 * (1 - dd)
+                r, g, b, a = px[x, y]
+                px[x, y] = (int(r * (1 - k) + col[0] * k * 0.6), int(g * (1 - k) + col[1] * k * 0.6), int(b * (1 - k) + col[2] * k * 0.6), a)
+    out.append(pd)
+    gr = _noise_tile(rng, tar, 4, [(46, 46, 60, 255)], 10)
+    d = ImageDraw.Draw(gr)
+    d.rectangle([6, 6, T - 7, T - 7], fill=(14, 14, 20, 255), outline=(70, 70, 84, 255))
+    for x in range(8, T - 7, 3):
+        d.line([(x, 7), (x, T - 8)], fill=(58, 58, 72, 255))
+    out.append(gr)
+    kb = _noise_tile(rng, (62, 60, 72, 255), 4, [(74, 72, 86, 255)], 10)
+    d = ImageDraw.Draw(kb)
+    d.rectangle([0, 24, T - 1, T - 1], fill=(30, 30, 40, 255))
+    d.line([(0, 23), (T - 1, 23)], fill=(110, 108, 122, 255))
+    d.line([(0, 24), (T - 1, 24)], fill=(20, 20, 26, 255))
+    out.append(kb)
+    return out
 
 
 def build_tiles(out: Path, seed: int = 1864) -> dict:
@@ -247,6 +307,7 @@ def build_tiles(out: Path, seed: int = 1864) -> dict:
                 r, g, b, a = px[x, y]
                 px[x, y] = (int(r * k), int(g * k), int(b * k), a)
     tiles.append(sc)
+    tiles.extend(_street_tiles(rng))
     atlas = Image.new("RGBA", (T * len(tiles), T))
     for i, t in enumerate(tiles):
         atlas.alpha_composite(t, (i * T, 0))

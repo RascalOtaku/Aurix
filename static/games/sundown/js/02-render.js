@@ -88,6 +88,10 @@ SD.R = {
     g.globalAlpha = alpha == null ? 1 : alpha; g.strokeStyle = col; g.lineWidth = w || 1;
     g.beginPath(); g.moveTo(x0 + ox, y0 + oy); g.lineTo(x1 + ox, y1 + oy); g.stroke(); g.globalAlpha = 1;
   },
+  lineScreen(x0, y0, x1, y1, col, w, alpha) {
+    const g = this.g; g.globalAlpha = alpha == null ? 1 : alpha; g.strokeStyle = col; g.lineWidth = w || 1;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.globalAlpha = 1;
+  },
   rect(x, y, w, h, col, alpha) { const g = this.g; g.globalAlpha = alpha == null ? 1 : alpha; g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); g.globalAlpha = 1; },
   glow(name, x, y, scale, alpha, world) {
     const im = SD.assets.glows[name]; if (!im) return;

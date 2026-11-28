@@ -1,18 +1,18 @@
-/* World: the town of Sundown (Colorado Territory, 1864). Ground tiles, props with collision
-   footprints, a navigation flow field, spawn points, and the rift that spreads from the mine. */
+/* World: the ground and props of one map (see 15-maps.js), collision footprints, a navigation flow
+   field, spawn points, and the rift that spreads from the map's core (the mine, in Sundown). */
 'use strict';
-SD.World = function (seed) {
-  const W = this;
-  W.T = 32; W.cols = 52; W.rows = 34; W.w = W.cols * W.T; W.h = W.rows * W.T;
+SD.World = function (seed, mapId) {
+  const W = this, M = W.map = SD.map(mapId);
+  W.T = 32; W.cols = M.cols; W.rows = M.rows; W.w = W.cols * W.T; W.h = W.rows * W.T;
   W.rng = SD.makeRng(seed ^ 0x5eed);
   W.props = []; W.flats = []; W.lights = [];
-  W.street = { y0: 500, y1: 580 };
-  W.mine = { x: 1290, y: 210 };
+  W.street = Object.assign({}, M.street);
+  W.mine = Object.assign({}, M.core);       // where the rift opens
   W.rift = { on: false, t: 0, r: 0, max: 0 };
   W.tile = new Uint8Array(W.cols * W.rows);
   W.riftTile = new Uint8Array(W.cols * W.rows);
-  W.buildGround();
-  W.buildTown();
+  M.ground(W);
+  M.build(W);
   W.nav = new SD.Nav(W);
 };
 SD.World.prototype = {
@@ -34,7 +34,7 @@ SD.World.prototype = {
   },
   add(name, x, y, o) {
     const d = SD.PROPS[name] || { w: 20, h: 12, mat: 'wood' };
-    const p = Object.assign({ name, base: name, x, y, row: 0, hp: d.hp || 0, maxHp: d.hp || 0, def: d, dead: false, flash: 0, glitch: 0, id: this.props.length }, o || {});
+    const p = Object.assign({ name, sprite: d.sprite || name, base: name, x, y, row: 0, hp: d.hp || 0, maxHp: d.hp || 0, def: d, dead: false, flash: 0, glitch: 0, id: this.props.length }, o || {});
     if (d.flat) this.flats.push(p); else this.props.push(p);
     if (d.light) this.lights.push({ prop: p, glow: d.light });
     return p;
@@ -120,8 +120,7 @@ SD.World.prototype = {
 
   /* ---------- spawns ---------- */
   spawnPoint(rng, px, py, rift) {
-    const pts = [[30, (this.street.y0 + this.street.y1) / 2], [this.w - 30, (this.street.y0 + this.street.y1) / 2], [this.mine.x, this.mine.y + 40],
-      [90, 900], [this.w - 90, 900], [700, 70], [this.w / 2, this.h - 70], [70, 300], [this.w - 70, 320]];
+    const pts = this.map.spawns(this);
     let best = null;
     for (let tries = 0; tries < 24; tries++) {
       const c = rift && rng.chance(0.35) ? [this.mine.x + rng.range(-60, 60), this.mine.y + rng.range(30, 70)] : rng.pick(pts);
@@ -149,7 +148,7 @@ SD.World.prototype = {
       const d = SD.dist(i * T + 16, j * T + 16, this.mine.x, this.mine.y);
       if (d <= R.r && d > prev - 40) {
         const k = j * this.cols + i;
-        if (!this.riftTile[k]) this.riftTile[k] = (this.tile[k] === 7 || this.tile[k] === 8) ? 12 : (((i * 13 + j * 7) % 5 === 0) ? 11 : 10);
+        if (!this.riftTile[k]) this.riftTile[k] = this.map.riftTile(this, k);
       }
     }
     for (const p of this.props.concat(this.flats)) {
@@ -157,9 +156,9 @@ SD.World.prototype = {
       const d = SD.dist(p.x, p.y, this.mine.x, this.mine.y);
       if (d <= R.r) {
         p.swapped = true; p.glitch = 0.6;
-        const to = SD.RIFT_SWAP[p.name];
+        const to = this.map.swap[p.name];
         if (to) {
-          p.name = to; p.def = Object.assign({}, SD.PROPS[to] || p.def);
+          p.name = to; p.def = Object.assign({}, SD.PROPS[to] || p.def); p.sprite = p.def.sprite || to;
           if (p.def.hp) { p.hp = p.maxHp = p.def.hp; }
           if (p.def.light && !this.lights.some(L => L.prop === p)) this.lights.push({ prop: p, glow: p.def.light });
         }

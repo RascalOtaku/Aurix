@@ -28,6 +28,13 @@ SD.ENEMIES = {
   glitch:  { sheet: 'Glitch', hp: 70, speed: 72, r: 9, ai: 'glitch', keep: [100, 200], cd: 1.2, burst: 3, burstGap: 0.12, bspeed: 300, dmg: 10, spread: 0.06, bounty: 14, score: 180, rift: true },
   drone:   { sheet: 'HoverDrone', hp: 42, speed: 92, r: 11, ai: 'drone', fly: true, cd: 1.3, bspeed: 230, dmg: 8, bounty: 12, score: 160, rift: true, lift: 18 },
   turret:  { sheet: 'SecurityCam', hp: 120, speed: 0, r: 10, ai: 'turret', cd: 2.0, bspeed: 220, dmg: 8, bounty: 16, score: 200, rift: true, static: true },
+  // Act II
+  sniper:  { sheet: 'Sharpshooter', hp: 60, speed: 54, r: 9, ai: 'sniper', keep: [230, 330], cd: 2.6, aim: 1.15, bspeed: 760, dmg: 24, bounty: 14, score: 200 },
+  enforcer:{ sheet: 'Enforcer', hp: 170, speed: 46, r: 11, ai: 'enforcer', keep: [70, 170], cd: 2.3, burst: 3, burstGap: 0.14, bspeed: 260, dmg: 8, spread: 0.1, bounty: 18, score: 240, rift: true, shield: { arc: 1.2, turn: 1.7 } },
+  marshal: { sheet: 'Marshal', hp: 3000, speed: 50, r: 16, ai: 'marshal', boss: true, keep: [130, 230], bspeed: 300, dmg: 10, bounty: 250, score: 12000, rift: true, shield: { arc: 1.25, turn: 1.25 },
+    title: 'MARSHAL-7', sub: 'RAINWIRE CIVIC ENFORCEMENT, YEAR 2089' },
+  revenant:{ sheet: 'Reynolds', hp: 4200, speed: 70, r: 14, ai: 'revenant', boss: true, keep: [110, 200], bspeed: 285, dmg: 11, bounty: 400, score: 20000, tint: '#3ff0ff',
+    title: 'JIM REYNOLDS, UNSTUCK', sub: 'HE FOLLOWED YOU THROUGH THE RIFT' },
   warden:  { sheet: 'HoverDrone', hp: 3600, speed: 55, r: 34, ai: 'warden', fly: true, boss: true, bspeed: 190, dmg: 9, bounty: 400, score: 20000, scale: 2.6, lift: 40, rift: true,
     title: 'THE RAINWIRE WARDEN', sub: 'SECURITY DAEMON, YEAR 2089' },
 };
@@ -37,20 +44,32 @@ SD.WAVES = [
   { hour: 0, mix: { outlaw: 6, rustler: 3 }, cap: 6 },
   { hour: 1, mix: { outlaw: 8, rustler: 5, bandit: 2 }, cap: 7 },
   { hour: 2, mix: { outlaw: 8, rustler: 6, bandit: 3, bomber: 2 }, cap: 8 },
-  { hour: 3, mix: { outlaw: 10, rustler: 7, bandit: 4, bomber: 3 }, cap: 9 },
-  { hour: 4, mix: { outlaw: 12, rustler: 8, bandit: 5, bomber: 4 }, cap: 10 },
+  { hour: 3, mix: { outlaw: 9, rustler: 7, bandit: 4, bomber: 3, sniper: 1 }, cap: 9 },
+  { hour: 4, mix: { outlaw: 10, rustler: 8, bandit: 5, bomber: 4, sniper: 2 }, cap: 10 },
   { hour: 5, mix: { outlaw: 6, rustler: 5, bomber: 2 }, cap: 7, boss: 'reynolds' },
   { hour: 6, mix: { glitch: 10, drone: 6, outlaw: 4, turret: 2 }, cap: 10, rift: true },
-  { hour: 7, mix: { glitch: 12, drone: 9, rustler: 5, bandit: 3, turret: 3 }, cap: 11, rift: true },
-  { hour: 8, mix: { glitch: 14, drone: 10, bandit: 5, bomber: 4, turret: 3 }, cap: 12, rift: true },
+  { hour: 7, mix: { glitch: 10, drone: 9, rustler: 5, bandit: 3, turret: 3, enforcer: 2 }, cap: 11, rift: true },
+  { hour: 8, mix: { glitch: 12, drone: 10, bandit: 3, bomber: 4, turret: 3, enforcer: 2, sniper: 2 }, cap: 12, rift: true },
   { hour: 9, mix: { drone: 6, glitch: 6 }, cap: 8, boss: 'warden', rift: true },
 ];
-SD.ENDLESS_POOL = ['outlaw', 'rustler', 'bandit', 'bomber', 'glitch', 'drone', 'turret'];
-SD.endlessWave = function (n) { // n >= 10
-  const k = n - 9, mix = {}, r = SD.rng;
+/* Rainwire, 2089 (Act II): neon units until midnight, then the frontier comes through the exchange. */
+SD.WAVES_RAINWIRE = [
+  { hour: 0, mix: { glitch: 5, drone: 3 }, cap: 6 },
+  { hour: 1, mix: { glitch: 7, drone: 4, enforcer: 1 }, cap: 7 },
+  { hour: 2, mix: { glitch: 7, drone: 5, turret: 2, enforcer: 2 }, cap: 8 },
+  { hour: 3, mix: { glitch: 8, drone: 6, turret: 2, enforcer: 3 }, cap: 9 },
+  { hour: 4, mix: { glitch: 9, drone: 7, turret: 3, enforcer: 4 }, cap: 10 },
+  { hour: 5, mix: { glitch: 4, drone: 3, enforcer: 2 }, cap: 7, boss: 'marshal' },
+  { hour: 6, mix: { outlaw: 8, rustler: 6, bandit: 3, drone: 3 }, cap: 10, rift: true },
+  { hour: 7, mix: { outlaw: 9, rustler: 6, bandit: 4, sniper: 2, bomber: 3, glitch: 4 }, cap: 11, rift: true },
+  { hour: 8, mix: { outlaw: 10, rustler: 8, bandit: 5, bomber: 4, sniper: 3, enforcer: 2 }, cap: 12, rift: true },
+  { hour: 9, mix: { outlaw: 6, sniper: 2 }, cap: 8, boss: 'revenant', rift: true },
+];
+SD.endlessWave = function (n, map) { // n > 10: past dawn, the night keeps going
+  const k = n - 9, mix = {}, r = SD.rng, M = map || SD.map('sundown'), pool = M.endlessPool, bosses = M.endlessBosses;
   const total = 26 + k * 4;
-  for (let i = 0; i < total; i++) { const t = r.pick(SD.ENDLESS_POOL); mix[t] = (mix[t] || 0) + 1; }
-  return { hour: 9 + k, mix, cap: Math.min(16, 10 + Math.floor(k / 2)), rift: true, boss: k % 5 === 0 ? (k % 10 === 0 ? 'warden' : 'reynolds') : null, scale: 1 + k * 0.12 };
+  for (let i = 0; i < total; i++) { const t = r.pick(pool); mix[t] = (mix[t] || 0) + 1; }
+  return { hour: 9 + k, mix, cap: Math.min(16, 10 + Math.floor(k / 2)), rift: true, boss: k % 5 === 0 ? (k % 10 === 0 ? bosses[1] : bosses[0]) : null, scale: 1 + k * 0.12 };
 };
 
 /* The Last Chance Saloon's stock. max = how many times you can buy it. */
@@ -107,6 +126,8 @@ SD.PROPS = {
   SteamVent: { w: 34, h: 18, mat: 'metal' }, NoodleStall: { w: 66, h: 26, mat: 'metal', light: 'warm' }, Dumpster: { w: 56, h: 26, mat: 'metal' },
   ACUnits: { w: 36, h: 18, mat: 'metal' }, VendingMachine: { w: 30, h: 14, mat: 'metal', light: 'cyan' }, StreetKiosk: { w: 40, h: 18, mat: 'metal', light: 'pink' },
   JunctionBox: { w: 32, h: 16, mat: 'metal' }, SatelliteDish: { w: 32, h: 16, mat: 'metal' }, LEDCone: { w: 16, h: 10, mat: 'metal', light: 'pink' },
+  PowerBox: { sprite: 'JunctionBox', w: 32, h: 16, hp: 30, mat: 'metal', explode: true, live: true }, ServerRack: { w: 30, h: 14, mat: 'metal', light: 'cyan' },
+  BladeSign: { w: 10, h: 8, mat: 'metal', light: 'pink' }, NeonBarSign: { w: 40, h: 10, mat: 'metal', light: 'pink' },
 };
 
 SD.TIPS = [
