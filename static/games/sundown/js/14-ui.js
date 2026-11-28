@@ -6,7 +6,7 @@ SD.UI = {
   screen: 'title', sel: 0, hits: [], prevDown: false, shopSel: 0, shopMsg: null, quip: 0, endSel: 0, pauseSel: 0, big: {},
 
   /* ------------------------------------------------------------------ shared */
-  openTitle() { this.screen = 'title'; this.sel = 0; },
+  openTitle() { this.screen = 'title'; this.sel = 1; }, // row 0 picks the map; Enter on arrival still starts the story
   onStart() { this.shopSel = 0; this.pauseSel = 0; },
   openPause() { this.prevDown = SD.input.mouse.down; this.pauseSel = 0; },
   openShop(G) { this.prevDown = SD.input.mouse.down; this.shopSel = 0; this.shopMsg = null; this.quip = (G.run.wave * 7 + 3) % this.QUIPS.length; },
@@ -61,11 +61,12 @@ SD.UI = {
 
   /* ------------------------------------------------------------------ title, controls, credits */
   titleItems() {
-    const d = SD.dailySeed(), best = k => SD.store.get(k, 0);
+    const d = SD.dailySeed(), m = SD.map(SD.Game.mapId), best = k => SD.store.get(k, 0), bk = mode => SD.bestKey(m.id, mode, d.key);
     return [
-      { label: 'STORY: SURVIVE TO DAWN', act: 'story', right: best('best.story') ? 'BEST ' + best('best.story') : '' },
-      { label: 'ENDLESS NIGHT', act: 'endless', right: best('best.endless') ? 'BEST ' + best('best.endless') : '' },
-      { label: 'DAILY RIDE', act: 'daily', right: best('daily.' + d.key) ? 'TODAY ' + best('daily.' + d.key) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
+      { label: '<  ' + m.act + ': ' + m.name + ', ' + m.year + '  >', act: 'map', right: SD.store.get(SD.beatKey(m.id), false) ? 'DAWN' : '', rightColor: 'g' },
+      { label: 'STORY: SURVIVE TO DAWN', act: 'story', right: best(bk('story')) ? 'BEST ' + best(bk('story')) : '' },
+      { label: 'ENDLESS NIGHT', act: 'endless', right: best(bk('endless')) ? 'BEST ' + best(bk('endless')) : '' },
+      { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
       { label: 'CONTROLS', act: 'controls' },
       { label: 'CREDITS', act: 'credits' },
     ];
@@ -78,6 +79,7 @@ SD.UI = {
     }
     const items = this.titleItems();
     this.sel = this.nav(inp, items.length, this.sel);
+    if (this.sel === 0 && (inp.left || inp.right)) { SD.audio.unlock(); this.pickMap(G, inp.left ? -1 : 1); }
     const pt = this.pointer(inp);
     if (pt.hover >= 0) this.sel = this.hits[pt.hover].i;
     let go = -1;
@@ -87,9 +89,14 @@ SD.UI = {
       SD.audio.unlock();
       const a = items[go].act; SD.audio.play('select');
       if (a === 'controls' || a === 'credits') { this.screen = a; return; }
+      if (a === 'map') { this.pickMap(G, 1); return; }
       G.start(a);
     }
     if (SD.audio.on && !SD.audio.song) SD.audio.music('title');
+  },
+  pickMap(G, dir) {
+    const L = SD.MAP_ORDER, i = L.indexOf(SD.map(G.mapId).id);
+    G.setMap(L[(i + dir + L.length) % L.length]); SD.audio.play('select');
   },
   drawTitle(G) {
     const R = SD.R; this.hits = [];
@@ -102,15 +109,17 @@ SD.UI = {
     R.text('A  ZERO HOUR  STORY', SD.W / 2, 40, { align: 'center', color: 'm' });
     this.bigText('SUNDOWN', SD.W / 2 + 2, 58, 'k', 3, 'center');
     this.bigText('SUNDOWN', SD.W / 2, 56, 'o', 3, 'center');
-    R.text('COLORADO TERRITORY, 1864.  THE MINE OPENS AT MIDNIGHT.', SD.W / 2, 122, { align: 'center', color: 'd' });
-    R.panel(SD.W / 2 - 150, 146, 300, 98, { corner: '#ffd166' });
-    this.list(this.titleItems(), this.sel, SD.W / 2 - 132, 156, { w: 276, lh: 17 });
+    const m = SD.map(G.mapId);
+    R.text(m.blurb, SD.W / 2, 122, { align: 'center', color: m.era === '2089' ? 'c' : 'd' });
+    R.panel(SD.W / 2 - 150, 140, 300, 112, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
+    this.list(this.titleItems(), this.sel, SD.W / 2 - 132, 148, { w: 276, lh: 17 });
     const tip = SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
     R.text(tip, SD.W / 2, 262, { align: 'center', color: 'd' });
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
     R.text(how, SD.W / 2, SD.H - 18, { align: 'center', color: 'd' });
     R.text('v' + SD.VERSION, SD.W - 6, SD.H - 18, { align: 'right', color: 'd' });
-    if (SD.store.get('beatStory', false)) R.text('DAWN REACHED', 6, SD.H - 18, { color: 'g' });
+    const dawns = SD.MAP_ORDER.filter(id => SD.store.get(SD.beatKey(id), false)).length;
+    if (dawns) R.text('DAWN REACHED ' + dawns + '/' + SD.MAP_ORDER.length, 6, SD.H - 18, { color: 'g' });
     if (((t * 2) | 0) % 2 && !SD.audio.on) R.text('PRESS ANY KEY FOR SOUND', SD.W / 2, 278, { align: 'center', color: 'y' });
   },
   drawControls() {
@@ -204,7 +213,7 @@ SD.UI = {
   drawSaloon(G) {
     const R = SD.R, c = R.cam, sv = { x: c.x, y: c.y, sx: c.sx, sy: c.sy };
     c.x = c.y = c.sx = c.sy = 0;
-    const t = G.t, rift = G.run.isRift();
+    const t = G.t, rift = G.run.has2089();
     R.clear('#1c100a');
     // floor planks and back wall
     for (let y = 150; y < SD.H + 60; y += 46) for (let x = 0; x < 340; x += 92) R.drawSprite('FloorSection', 0, 0, x, y, {});
@@ -236,7 +245,7 @@ SD.UI = {
     R.panel(X, Y, Wd, SD.H - 20, { corner: '#ffd166', alpha: 0.9 });
     R.text(SD.fmtMoney(p.money), X + 10, Y + 8, { scale: 2, color: 'y' });
     R.text('HP ' + Math.ceil(p.hp) + '/' + p.maxHp + '   TNT ' + p.dynamite, X + Wd - 10, Y + 8, { align: 'right', color: 'w' });
-    R.text('NEXT: ' + SD.fmtClock(((Run.mode !== 'endless' || Run.wave < 10) ? (SD.WAVES[Run.wave] ? SD.WAVES[Run.wave].hour : Run.wave + 1) : Run.wave + 1) * 60) + '  //  WAVE ' + (Run.wave + 1), X + Wd - 10, Y + 20, { align: 'right', color: 'd' });
+    R.text('NEXT: ' + SD.fmtClock((Run.map.waves[Run.wave] ? Run.map.waves[Run.wave].hour : Run.wave + 1) * 60) + '  //  WAVE ' + (Run.wave + 1), X + Wd - 10, Y + 20, { align: 'right', color: 'd' });
     const rows = this.shopRows(Run);
     rows.forEach((r, i) => {
       const y = Y + 40 + i * 16, on = i === this.shopSel;
@@ -277,7 +286,7 @@ SD.UI = {
     if (!r) return;
     this.shade(r.won ? 0.4 : 0.62);
     if (r.won) { R.rect(0, 0, SD.W, SD.H, '#ffb35a', 0.12); }
-    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text(r.mode === 'endless' ? 'THE NIGHT FINALLY ENDS' : 'YOU HELD SUNDOWN UNTIL SUNRISE', SD.W / 2, 96, { align: 'center', color: 'w' }); }
+    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text(r.mode === 'endless' ? 'THE NIGHT FINALLY ENDS' : 'YOU HELD ' + SD.map(r.map).name + ' UNTIL SUNRISE', SD.W / 2, 96, { align: 'center', color: 'w' }); }
     else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('AT ' + SD.fmtClock(r.clock) + ', WAVE ' + r.wave + (r.mode === 'daily' ? '  //  DAILY RIDE' : ''), SD.W / 2, 96, { align: 'center', color: 'w' }); }
     R.panel(SD.W / 2 - 140, 116, 280, 132, { corner: r.won ? '#ffd166' : '#ff4d4d' });
     const st = [['SCORE', r.score + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? 'y' : 'w'], ['BEST', r.best, 'd'], ['WAVES', r.wave, 'w'], ['OUTLAWS DOWN', r.kills, 'w'],
@@ -317,9 +326,9 @@ SD.UI = {
     if (own.length > 1) own.forEach((k, i) => R.text(String(SD.WEAPONS[k].slot), 164 + i * 10, ay + 17, { color: k === p.cur ? 'y' : 'd' }));
     // clock and wave
     const clk = SD.fmtClock(Run.clock);
-    R.text(clk, SD.W / 2, 6, { align: 'center', scale: 2, color: Run.isRift() ? 'm' : 'y' });
+    R.text(clk, SD.W / 2, 6, { align: 'center', scale: 2, color: Run.map.color(Run) });
     const left = Run.queue.length + Run.enemies.filter(e => !e.dead).length + (Run.bossPending ? 1 : 0);
-    const wl = Run.mode === 'endless' ? 'WAVE ' + Run.wave : 'WAVE ' + Run.wave + '/10';
+    const wl = Run.mode === 'endless' ? 'WAVE ' + Run.wave : 'WAVE ' + Run.wave + '/' + Run.map.waves.length;
     R.text(wl + (Run.phase === 'wave' ? '  //  ' + left + ' LEFT' : ''), SD.W / 2, 27, { align: 'center', color: 'd' });
     // money, score, combo
     R.text(SD.fmtMoney(p.money), SD.W - 8, 6, { align: 'right', scale: 2, color: 'y' });

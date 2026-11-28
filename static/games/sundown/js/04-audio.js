@@ -101,6 +101,12 @@ SD.audio = {
       case 'focusOn': this.osc('sine', 700, t, 0.5, 0.2 * v, null, { to: 180 }); break;
       case 'focusOff': this.osc('sine', 180, t, 0.3, 0.2 * v, null, { to: 700 }); break;
       case 'pickup': this.osc('triangle', 880, t, 0.08, 0.18 * v); this.osc('triangle', 1320, t + 0.07, 0.1, 0.18 * v); break;
+      case 'shield': this.osc('triangle', 2200 + r() * 500, t, 0.09, 0.18 * v, null, { to: 1400 }); this.burst(t, 0.05, 0.3 * v, 'bandpass', 4200, null, { q: 4 }); break;
+      case 'sniperAim': this.osc('sine', 1700, t, 0.32, 0.1 * v, null, { to: 2600, glide: 0.3 }); break;
+      case 'sniperShot': this.burst(t, 0.5, 1.0 * v, 'bandpass', 3000, null, { to: 250, q: 0.5, echo: true }); this.osc('sine', 80, t, 0.35, 0.8 * v, null, { to: 30 }); break;
+      case 'sweepWarn': this.osc('sawtooth', 220, t, 0.7, 0.18 * v, null, { to: 880, glide: 0.7, lp: 2000 }); this.osc('square', 440, t, 0.7, 0.06 * v, null, { to: 1760, glide: 0.7, lp: 3000 }); break;
+      case 'deploy': this.osc('square', 300, t, 0.08, 0.15 * v, null, { lp: 2400 }); this.osc('square', 600, t + 0.09, 0.12, 0.15 * v, null, { lp: 2400 }); this.burst(t, 0.15, 0.2 * v, 'highpass', 3000); break;
+      case 'blink': this.osc('sine', 1800, t, 0.25, 0.22 * v, null, { to: 120, echo: true }); this.burst(t, 0.2, 0.3 * v, 'bandpass', 600, null, { to: 5000, q: 3 }); break;
       case 'whiskey': this.burst(t, 0.3, 0.25 * v, 'bandpass', 900, null, { to: 400, q: 3 }); break;
     }
   },
@@ -155,6 +161,19 @@ SD.audio = {
       if (i % 2 === 1) A.burst(t, 0.03, 0.05, 'highpass', 7000, M);
       const arp = [0, 7, 12, 15, 19, 15, 12, 7]; A.osc('square', A.NOTE(root + 24 + arp[i % 8]), t, sp * 0.8, 0.035, M, { lp: 3200, echo: true });
       if (i === 0) [0, 3, 7].forEach(k => A.osc('sawtooth', A.NOTE(root + 12 + k), t, sp * 14, 0.025, M, { a: 0.2, lp: 1400 }));
+    } },
+    // neon: rainy noir in D minor. Lazy kick, brushed snare, sub bass, a detuned electric piano and a sax-like lead
+    neon: { bpm: 84, play(A, st, t, sp) {
+      const bar = Math.floor(st / 16) % 4, i = st % 16, M = A.mus;
+      const ch = [[50, 53, 57, 60], [46, 50, 53, 57], [43, 46, 50, 53], [45, 49, 52, 55]][bar];
+      if (i === 0 || i === 7 || i === 10) A.osc('sine', 90, t, 0.22, 0.55, M, { to: 38 });
+      if (i === 4 || i === 12) A.burst(t, 0.22, 0.14, 'bandpass', 2200, M, { q: 0.6 });
+      if (i % 2 === 0) A.burst(t, 0.025, 0.035, 'highpass', 8000, M);
+      if (i === 0 || i === 10) A.osc('triangle', A.NOTE(ch[0] - 12), t, sp * 6, 0.3, M, { lp: 400 });
+      if (i === 2 || i === 9) ch.forEach((n, k) => { A.osc('sine', A.NOTE(n + 12), t + k * 0.008, sp * 4, 0.045, M, { a: 0.01 }); A.osc('triangle', A.NOTE(n + 12) * 1.004, t, sp * 4, 0.02, M, { echo: true }); });
+      const lead = [[74, 0, 0, 0, 0, 0, 77, 0, 76, 0, 74, 0, 72, 0, 0, 0], [70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 69, 0, 70, 0, 72, 0],
+        [74, 0, 0, 0, 72, 0, 70, 0, 67, 0, 0, 0, 0, 0, 0, 0], [69, 0, 0, 0, 0, 0, 73, 0, 0, 0, 76, 0, 0, 0, 0, 0]][bar];
+      const n = lead[i]; if (n && Math.floor(st / 64) % 2 === 1) A.osc('sawtooth', A.NOTE(n), t, sp * 5, 0.05, M, { a: 0.06, vib: 4.5, lp: 1500, echo: true });
     } },
     boss: { bpm: 140, play(A, st, t, sp) {
       const bar = Math.floor(st / 16) % 4, i = st % 16, M = A.mus;

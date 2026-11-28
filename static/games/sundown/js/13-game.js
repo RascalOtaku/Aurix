@@ -6,11 +6,12 @@ SD.Game = {
   state: 'boot', run: null, acc: 0, t: 0, frameN: 0,
   banner: null, later: [], pending: null, quiet: false,
   cx: 0, cy: 0, hurtV: 0, focusV: 0, riftV: 0, whiteout: 0,
-  mode: 'story', daily: null, lastResult: null,
+  mode: 'story', daily: null, lastResult: null, mapId: 'sundown',
   _throttle: {},
 
   init() {
     SD.bus.clear();
+    this.mapId = SD.map(SD.store.get('map', 'sundown')).id;
     this.wire();
     this.toTitle();
   },
@@ -22,7 +23,7 @@ SD.Game = {
     if (mode === 'daily') { this.daily = SD.dailySeed(); seed = this.daily.seed; }
     this.quiet = false;
     this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.carry = null;
-    this.run = new SD.Run({ mode, seed });
+    this.run = new SD.Run({ mode, seed, map: this.mapId });
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
     SD.bus.emit('phase', this.run.phase, this.run);
     const p = this.run.p; this.cx = p.x; this.cy = p.y;
@@ -32,21 +33,25 @@ SD.Game = {
   },
   toTitle() {
     this.quiet = true;
-    this.run = new SD.Run({ mode: 'story', seed: 1864 }); // a backdrop town; never stepped
+    this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
     this.quiet = false;
     this.state = 'title'; this.banner = null; this.pending = null; this.later = [];
-    this.cx = 400; this.cy = 420;
+    const T = this.run.map.title; this.cx = T.x; this.cy = T.y;
     SD.UI.openTitle && SD.UI.openTitle(this);
     if (SD.audio.ctx) SD.audio.music('title');
   },
+  setMap(id) { // from the title: switch the backdrop and remember the pick
+    this.mapId = SD.map(id).id; SD.store.set('map', this.mapId);
+    const sel = SD.UI.sel, screen = SD.UI.screen; this.toTitle(); SD.UI.sel = sel; SD.UI.screen = screen;
+  },
   finish(won) {
-    const R = this.run, key = this.mode === 'daily' ? 'daily.' + (this.daily ? this.daily.key : 0) : 'best.' + this.mode;
+    const R = this.run, key = SD.bestKey(R.mapId, this.mode, this.daily ? this.daily.key : 0);
     const prev = SD.store.get(key, 0);
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
-      acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, best: Math.max(prev, R.score), newBest: R.score > prev, mode: this.mode, clock: R.clock };
+      acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, best: Math.max(prev, R.score), newBest: R.score > prev, mode: this.mode, clock: R.clock, map: R.mapId };
     if (res.newBest) SD.store.set(key, R.score);
     const runs = SD.store.get('runs', 0); SD.store.set('runs', runs + 1);
-    if (won && this.mode === 'story') SD.store.set('beatStory', true);
+    if (won && this.mode === 'story') SD.store.set(SD.beatKey(R.mapId), true);
     this.lastResult = res;
     this.state = won ? 'victory' : 'over';
     SD.UI.openEnd && SD.UI.openEnd(this, res);
@@ -117,12 +122,12 @@ SD.Game = {
       const d = R.waveDef;
       if (ph === 'intro') {
         const last = R.mode !== 'endless' && R.wave === 10;
-        G.say(R.mode === 'endless' && R.wave > 10 ? 'WAVE ' + R.wave : (last ? 'LAST WAVE' : 'WAVE ' + R.wave), SD.fmtClock(d.hour * 60) + (R.isRift() ? '  //  2089 BLEEDS THROUGH' : '  //  SUNDOWN, COLORADO TERRITORY'), { color: R.isRift() ? 'm' : 'y' });
-        A.play('wave'); A.music(R.isRift() ? 'rift' : 'frontier');
+        G.say(R.mode === 'endless' && R.wave > 10 ? 'WAVE ' + R.wave : (last ? 'LAST WAVE' : 'WAVE ' + R.wave), SD.fmtClock(d.hour * 60) + '  //  ' + R.map.sub(R), { color: R.map.color(R) });
+        A.play('wave'); A.music(R.map.music(R));
       } else if (ph === 'bossIntro') {
         const b = SD.ENEMIES[R.bossPending]; G.say(b.title, b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
       } else if (ph === 'clear') {
-        G.say(R.mode !== 'endless' && R.wave >= 10 ? 'DAWN' : 'WAVE CLEARED', R.mode !== 'endless' && R.wave >= 10 ? 'THE SUN COMES UP OVER SUNDOWN' : 'HEAD TO THE LAST CHANCE SALOON', { color: 'g', dur: 2.4 });
+        G.say(R.mode !== 'endless' && R.wave >= 10 ? 'DAWN' : 'WAVE CLEARED', R.mode !== 'endless' && R.wave >= 10 ? R.map.dawnLine : R.map.shopLine, { color: 'g', dur: 2.4 });
         A.play('clear');
       } else if (ph === 'shop') {
         G.state = 'shop'; SD.UI.openShop(G); A.music('saloon');
@@ -135,8 +140,8 @@ SD.Game = {
         A.music(null); A.stopMusic();
       }
     });
-    on('bell', n => { A.play('bell'); if (n === 1) G.say('MIDNIGHT', 'THE CHURCH BELL RINGS TWELVE', { color: 'w', dur: 3.4 }); });
-    on('riftOpen', () => { A.play('rift'); shake(14); G.whiteout = 0.8; G.riftV = 1; G.say('ZERO HOUR', 'SOMETHING OPENS IN THE MINE', { color: 'm', subColor: 'c', dur: 3.6 }); SD.input.rumble(1, 600); });
+    on('bell', n => { A.play('bell'); if (n === 1) G.say('MIDNIGHT', G.run ? G.run.map.bellLine : '', { color: 'w', dur: 3.4 }); });
+    on('riftOpen', () => { A.play('rift'); shake(14); G.whiteout = 0.8; G.riftV = 1; G.say('ZERO HOUR', G.run ? G.run.map.riftLine : '', { color: 'm', subColor: 'c', dur: 3.6 }); SD.input.rumble(1, 600); });
     on('riftSwap', () => { if (G.throttle('swap', 0.09)) A.play('glitch', 0.35); });
     on('shot', (k, w) => {
       A.play(w.sfx, k === 'arc' ? 0.55 : 1); shake(w.kick * 0.55);
@@ -157,7 +162,7 @@ SD.Game = {
     });
     on('kill', e => {
       A.play(e.d.fly || e.d.static ? 'explode' : 'die', e.boss ? 1 : 0.5);
-      if (e.boss) { shake(14); G.whiteout = 0.7; G.say(e.d.title + ' IS DOWN', '+' + e.d.bounty + ' BOUNTY', { color: 'y', dur: 2.6 }); A.music(G.run && G.run.isRift() ? 'rift' : 'frontier'); }
+      if (e.boss) { shake(14); G.whiteout = 0.7; G.say(e.d.title + ' IS DOWN', '+' + e.d.bounty + ' BOUNTY', { color: 'y', dur: 2.6 }); if (G.run) A.music(G.run.map.music(G.run)); }
       G.gore(e);
     });
     on('enemyShot', () => { if (G.throttle('es', 0.04)) A.play('enemyShot', 0.45); });
@@ -168,6 +173,12 @@ SD.Game = {
     on('bossPhase', (e, ph) => { A.play('boss', 0.8); shake(8); G.say(e.d.title, ph === 2 ? 'IS GETTING ANGRY' : 'HAS NOTHING LEFT TO LOSE', { color: 'r', dur: 2 }); });
     on('bossYell', () => { if (G.throttle('yell', 1)) A.play('boss', 0.5); });
     on('lanceWarn', () => A.play('focusOn', 0.6));
+    on('shieldHit', () => { if (G.throttle('shield', 0.05)) A.play('shield', 0.5); });
+    on('sniperAim', () => A.play('sniperAim', 0.7));
+    on('sniperShot', () => { A.play('sniperShot', 0.9); shake(3); });
+    on('sweepWarn', () => A.play('sweepWarn', 0.8));
+    on('deploy', () => A.play('deploy', 0.8));
+    on('blink', () => { A.play('blink', 0.8); shake(4); });
     on('lance', () => { A.play('rail', 0.9); shake(9); });
     on('hitProp', (p, mat) => { if (G.throttle('prop', 0.05)) A.play(mat === 'metal' ? 'ricochet' : mat === 'rock' ? 'ricochet' : 'wood', 0.4); });
     on('breakProp', p => { A.play(p.def.mat === 'metal' ? 'metal' : 'wood', 0.9); shake(3); });
@@ -208,23 +219,19 @@ SD.Game = {
   updateCamera(dt) { // follow the player, lead toward the aim, lean toward a boss
     const G = this, R = G.run, p = R.p, t = G.t;
     let tx = p.x + Math.cos(p.aim) * 48, ty = p.y - 18 + Math.sin(p.aim) * 30;
-    if (G.state === 'title') { tx = 560 + Math.sin(t * 0.07) * 380; ty = 470 + Math.sin(t * 0.05) * 160; }
+    if (G.state === 'title') { const T = R.map.title; tx = T.x + Math.sin(t * 0.07) * T.ax; ty = T.y + Math.sin(t * 0.05) * T.ay; }
     if (R.boss && R.phase === 'wave') { tx = SD.lerp(tx, R.boss.x, 0.18); ty = SD.lerp(ty, R.boss.y, 0.18); }
     const k = G.state === 'title' ? 1 : 1 - Math.pow(0.0008, dt);
     G.cx = SD.lerp(G.cx, tx, k); G.cy = SD.lerp(G.cy, ty, k);
   },
   /* how dark it is: dusk at 6 PM to full night by ten; after midnight the rift lights the sky */
-  nightLevel(R) {
-    const h = R.clock / 60;
-    if (R.isRift()) return 0.66;
-    return SD.clamp(0.12 + h * 0.14, 0.12, 0.72);
-  },
+  nightLevel(R) { return R.world.map.night(R); },
   drawWorld(R) {
     const G = this, Rr = SD.R, W = R.world, p = R.p, t = G.t;
     Rr.setCamera(G.cx, G.cy, W.w, W.h);
 
-    const rift = W.rift.on;
-    Rr.clear(rift ? '#100818' : '#1a120c');
+    const rift = W.rift.on, M = W.map;
+    Rr.clear(M.clear(R));
     Rr.tiles(W);
     const g = Rr.g, ox = Rr.ox(), oy = Rr.oy();
 
@@ -237,16 +244,16 @@ SD.Game = {
       else { g.globalAlpha = 0.55 * a; g.fillStyle = '#16100a'; g.beginPath(); g.ellipse(d.x + ox, d.y + oy, d.r, d.r * 0.55, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
     }
     // flat props (boardwalks) are part of the floor
-    for (const f of W.flats) if (Rr.onScreen(f.x, f.y, 60)) Rr.drawSprite(f.name, f.row, 0, f.x, f.y, {});
+    for (const f of W.flats) if (Rr.onScreen(f.x, f.y, 60)) Rr.drawSprite(f.sprite, f.row, 0, f.x, f.y, {});
 
     // depth-sorted world
     for (const pr of W.props) {
       if (pr.dead || !Rr.onScreen(pr.x, pr.y, 140)) continue;
-      const s = SD.assets.sheet(pr.name);
+      const s = SD.assets.sheet(pr.sprite);
       const col = s && s.cols > 1 ? Math.floor(t * (pr.name === 'Campfire' ? 10 : 6) + pr.id) % s.cols : 0;
       const o = { flash: pr.flash > 0 ? 0.8 : 0 };
       if (pr.glitch > 0) o.tint = [0, 0.7 * pr.glitch / 0.6, (SD.fx() * 8 - 4) | 0];
-      Rr.sprite(pr.name, pr.row, col, pr.x, pr.y, o);
+      Rr.sprite(pr.sprite, pr.row, col, pr.x, pr.y, o);
       if (pr.maxHp && pr.hp < pr.maxHp && pr.hp > 0 && pr.def.explode) { const x = pr.x, y = pr.y; Rr.push(pr.y + 1, () => { if (((t * 8) | 0) % 2) Rr.glow('red', x, y - 14, 0.4, 0.7); }); }
     }
     for (const e of R.enemies) G.queueEnemy(R, e);
@@ -301,6 +308,20 @@ SD.Game = {
     }
     // Warden lance warning: a thin flickering sight line before it fires
     for (const e of R.enemies) if (e.lance > 0 && !e.lanceFired && ((t * 24) | 0) % 2) Rr.line(e.x, e.y - 30, e.x + Math.cos(e.lanceA) * 900, e.y - 30 + Math.sin(e.lanceA) * 900, '#ff3ec8', 1, 0.8);
+    // sharpshooter sight lines: faint while tracking, a blinking bright line once locked
+    for (const e of R.enemies) {
+      if (e.dead || !e.aiming) continue;
+      const lock = e.aimT >= e.d.aim - 0.32, x1 = e.x + Math.cos(e.aimA) * 460, y1 = e.y + Math.sin(e.aimA) * 460, h = W.hitProp(e.x, e.y - 4, x1, y1);
+      const ex = h ? h.x : x1, ey = h ? h.y : y1;
+      if (!lock) Rr.line(e.x, e.y - 22, ex, ey - 18, '#ff5050', 1, 0.2 + 0.5 * e.aimT / e.d.aim);
+      else if (((t * 30) | 0) % 2) { Rr.line(e.x, e.y - 22, ex, ey - 18, '#ff2020', 2, 0.95); Rr.glow('red', ex, ey - 18, 0.3, 0.8); }
+    }
+    // Marshal-7's sweep: the arc it is about to swing through
+    for (const e of R.enemies) {
+      if (e.dead || !e.sweep || e.sweep.t >= e.sweep.warm || !(((t * 20) | 0) % 2)) continue;
+      const S = e.sweep;
+      for (let k = 0; k <= 6; k++) { const a = S.a0 + (S.a1 - S.a0) * k / 6; Rr.line(e.x, e.y - 34, e.x + Math.cos(a) * 520, e.y - 34 + Math.sin(a) * 520, '#3ff0ff', 1, k === 0 || k === 6 ? 0.8 : 0.25); }
+    }
 
     // night
     const night = G.nightLevel(R);
@@ -308,7 +329,7 @@ SD.Game = {
     lights.push({ x: p.x, y: p.y - 14, r: 120, a: 0.9 });
     for (const L of W.lights) {
       const lx = L.prop ? L.prop.x : L.x, ly = L.prop ? L.prop.y - 26 : L.y;
-      if (L.prop && L.prop.dead) continue;
+      if (L.prop && (L.prop.dead || !L.prop.def.light)) continue;   // a lamp the rift swapped for something dark
       const fl = L.flicker || L.glow === 'fire' ? 0.85 + 0.15 * Math.sin(t * 13 + lx) * Math.sin(t * 7.3 + ly) : 1;
       lights.push({ x: lx, y: ly, r: (L.r || (L.glow === 'fire' ? 100 : 70)) * fl, a: 1 });
     }
@@ -316,15 +337,17 @@ SD.Game = {
     for (const b of R.bombs) lights.push({ x: b.x, y: b.y - b.z, r: 26, a: 0.8 });
     for (const bm of R.beams) lights.push({ x: (bm.x0 + bm.x1) / 2, y: (bm.y0 + bm.y1) / 2, r: 30, a: 0.4 });
     for (const e of R.enemies) if (!e.dead && e.d.rift) lights.push({ x: e.x, y: e.y - 20 - (e.d.lift || 0), r: e.boss ? 160 : 40, a: 0.6 });
-    if (R.clock < 90 && !rift) Rr.rect(0, 0, SD.W, SD.H, '#ff6a2a', 0.1 * (1 - R.clock / 90)); // last of the sunset
-    Rr.darkness(rift ? '#12051f' : '#080a1c', night, lights);
+    if (R.clock < 90 && !rift && M.sunset) Rr.rect(0, 0, SD.W, SD.H, '#ff6a2a', 0.1 * (1 - R.clock / 90)); // last of the sunset
+    Rr.darkness(M.dark(R), night, lights);
     // light sources glow on top of the dark
     for (const L of W.lights) {
-      if (L.prop && L.prop.dead) continue;
+      const glow = L.prop ? L.prop.def.light : L.glow;
+      if (!glow || (L.prop && L.prop.dead)) continue;
       const lx = L.prop ? L.prop.x : L.x, ly = L.prop ? L.prop.y - 26 : L.y;
       if (!Rr.onScreen(lx, ly, 80)) continue;
-      Rr.glow(L.glow === 'fire' ? 'fire' : L.glow || 'warm', lx, ly, L.glow === 'fire' ? 1.6 : 0.8, 0.35 * night + 0.1);
+      Rr.glow(glow, lx, ly, glow === 'fire' ? 1.6 : 0.8, 0.35 * night + 0.1);
     }
+    G.drawWeather(R, M.weather(R));
     for (const f of R.flashes) Rr.glow(f.glow, f.x, f.y, f.s, Math.min(1, f.t * 14));
     for (const e of R.enemies) {
       if (e.dead) continue;
@@ -345,6 +368,23 @@ SD.Game = {
     if (rift) G.riftV = Math.max(0.12, G.riftV - SD.DT * 0.4);
     if (rift && SD.fx() < 0.02 * G.riftV * 6) { const y = SD.fx.int(0, SD.H); Rr.rect(0, y, SD.W, 1, '#3ff0ff', 0.3); }
   },
+  /* rain on the neon city; after midnight in Rainwire, frontier dust blowing through instead */
+  drawWeather(R, kind) {
+    if (!kind) return;
+    const Rr = SD.R, t = this.t, fx = SD.fx;
+    if (kind === 'rain') {
+      for (let i = 0; i < 90; i++) {
+        const sp = 380 + (i % 7) * 30, x = ((i * 97.3 + t * 70) % (SD.W + 60)) - 30, y = ((i * 53.7 + t * sp) % (SD.H + 40)) - 20;
+        Rr.lineScreen(x, y, x - 3, y - 10, i % 9 ? '#7d8fb8' : '#3ff0ff', 1, i % 9 ? 0.32 : 0.45);
+      }
+      for (let i = 0; i < 6; i++) Rr.circle(fx.int(0, SD.W), fx.int(0, SD.H), 1.5, '#9fb2d8', 0.35, false);
+    } else if (kind === 'dust') {
+      for (let i = 0; i < 46; i++) {
+        const x = ((i * 131.7 + t * (40 + (i % 5) * 12)) % (SD.W + 40)) - 20, y = ((i * 71.3) % SD.H) + Math.sin(t * 1.3 + i) * 6;
+        Rr.rect(x, y, 2, 1, '#d8b07a', 0.28);
+      }
+    }
+  },
   queueEnemy(R, e) {
     const Rr = SD.R, d = e.d, t = this.t;
     if (!Rr.onScreen(e.x, e.y, 120)) return;
@@ -361,6 +401,16 @@ SD.Game = {
     else { const idle = SD.assets.sheet(name + 'Idle'); if (idle) { name = name + 'Idle'; col = Math.floor(t * 5 + e.id) % idle.cols; } }
     if (d.fly && o.lift) Rr.push(e.y - 1, () => Rr.shadowAt(e.x, e.y, e.r * 0.8));
     Rr.sprite(name, e.dir, col, e.x, e.y, o);
+    if (d.shield && !e.dead && e.shieldA != null) {
+      const up = e.shieldUp, a = e.shieldA, sc = d.scale || (e.boss ? 1.5 : 1), x = e.x, y = e.y;
+      Rr.push(e.y + 0.5 + Math.sin(a) * 4, () => {
+        const g = Rr.g, cx = x + Rr.ox() + Math.cos(a) * 4 * sc, cy = y - 20 * sc + Rr.oy() + Math.sin(a) * 3 * sc, rr = (e.r + 7) * sc;
+        g.globalAlpha = up ? 0.75 : 0.2; g.strokeStyle = '#3ff0ff'; g.lineWidth = up ? 3 : 1;
+        g.beginPath(); g.ellipse(cx, cy, rr, rr * 0.9, 0, a - d.shield.arc, a + d.shield.arc); g.stroke(); // the arc it blocks, exactly
+        g.globalAlpha = up ? 0.14 : 0.05; g.fillStyle = '#3ff0ff'; g.beginPath(); g.moveTo(cx, cy); g.ellipse(cx, cy, rr, rr * 0.9, 0, a - d.shield.arc, a + d.shield.arc); g.closePath(); g.fill();
+        g.globalAlpha = 1;
+      });
+    }
   },
   queuePlayer(R) {
     const Rr = SD.R, p = R.p, t = this.t;
@@ -374,6 +424,6 @@ SD.Game = {
     if (p.dashT > 0) for (let i = 1; i <= 3; i++) Rr.sprite(name, p.dir, col, p.x - p.dvx * 0.018 * i, p.y - p.dvy * 0.018 * i, { alpha: 0.35 - i * 0.09, sortBias: -1 });
     Rr.sprite(name, p.dir, col, p.x, p.y, o);
     // a little laser-sight dot for the long guns after midnight
-    if (R.isRift() && (p.cur === 'rail' || p.cur === 'arc')) { const x = p.x + Math.cos(p.aim) * 60, y = p.y - 20 + Math.sin(p.aim) * 60; Rr.push(p.y + 2, () => Rr.circle(x, y, 1, p.cur === 'rail' ? '#ff3ec8' : '#3ff0ff', 0.8)); }
+    if (R.has2089() && (p.cur === 'rail' || p.cur === 'arc')) { const x = p.x + Math.cos(p.aim) * 60, y = p.y - 20 + Math.sin(p.aim) * 60; Rr.push(p.y + 2, () => Rr.circle(x, y, 1, p.cur === 'rail' ? '#ff3ec8' : '#3ff0ff', 0.8)); }
   },
 };

@@ -19,6 +19,8 @@ function makeBrain(SD, o) {
         let d = SD.dist(p.x, p.y, e.x, e.y);
         if (!e.d.fly && !W.lineClear(p.x, p.y - 4, e.x, e.y - 4)) d += 220;
         if (e.boss) d -= 60;
+        if (e.shieldUp && e.shieldA != null && Math.abs(SD.wrapAng(SD.ang(e.x, e.y, p.x, p.y) - e.shieldA)) < e.d.shield.arc && !SD.WEAPONS[p.cur].rail) d += 140; // a raised shield is a poor target
+        if (e.kind === 'sniper' && e.aiming) d -= 90; // the one about to shoot you
         if (d < bd) { bd = d; best = e; }
       }
       // threats: enemy bullets heading at us
@@ -31,13 +33,26 @@ function makeBrain(SD, o) {
         if (closing > 0.9 && d < dd) { dd = d; danger = b; }
       }
       for (const bomb of R.bombs) if (bomb.owner === 'e' && SD.dist(p.x, p.y, bomb.x, bomb.y) < bomb.radius + 10 && bomb.fuse < 1.0) { danger = { vx: bomb.x - p.x, vy: bomb.y - p.y, bomb }; dd = 0; }
+      // a sniper with its sight locked on us: step off the line, and dash just before it fires
+      for (const e of R.enemies) {
+        if (e.dead || e.kind !== 'sniper' || !e.aiming || e.aimT < e.d.aim - 0.5) continue;
+        const off = Math.abs(SD.wrapAng(SD.ang(e.x, e.y, p.x, p.y) - e.aimA));
+        if (off > 0.08) continue;
+        danger = { vx: Math.cos(e.aimA), vy: Math.sin(e.aimA), sniper: e }; dd = 0;
+        if (e.d.aim - e.aimT < 0.22 && p.dashCd <= 0 && rng() < 0.6 * skill) inp.dash = true;
+      }
+      // MARSHAL-7's sweep: dash through the beam as it reaches us (a dash is untouchable)
+      const sw = R.boss && R.boss.sweep;
+      if (sw && sw.t >= sw.warm && Math.abs(SD.wrapAng(SD.ang(R.boss.x, R.boss.y, p.x, p.y) - sw.a)) < 0.16 && p.dashCd <= 0 && rng() < 0.7 * skill) inp.dash = true;
       // movement: keep a fighting distance, strafe, and sidestep danger
       strafeT -= SD.DT; if (strafeT <= 0) { strafe = -strafe; strafeT = rng.range(0.8, 2.2); }
       let mx = 0, my = 0;
       if (best) {
         const a = SD.ang(p.x, p.y, best.x, best.y), want = best.d.ai === 'rusher' ? 170 : p.cur === 'coach' ? 70 : 150;
         const radial = SD.clamp((bd - want) / 80, -1, 1);
-        mx = Math.cos(a) * radial - Math.sin(a) * strafe * 0.8; my = Math.sin(a) * radial + Math.cos(a) * strafe * 0.8;
+        // circle harder around a raised shield to get at its side
+        const flank = best.shieldUp && best.shieldA != null && Math.abs(SD.wrapAng(SD.ang(best.x, best.y, p.x, p.y) - best.shieldA)) < best.d.shield.arc ? 1.6 : 0.8;
+        mx = Math.cos(a) * radial - Math.sin(a) * strafe * flank; my = Math.sin(a) * radial + Math.cos(a) * strafe * flank;
       } else {
         // wander toward the middle of the street
         const a = SD.ang(p.x, p.y, 820, 540); if (SD.dist(p.x, p.y, 820, 540) > 60) { mx = Math.cos(a); my = Math.sin(a); }
@@ -66,7 +81,7 @@ function makeBrain(SD, o) {
         }
         // dynamite into a crowd or at a boss
         let near = 0; for (const e of R.enemies) if (!e.dead && SD.dist(best.x, best.y, e.x, e.y) < 70) near++;
-        if (p.dynamite > 0 && bd > 90 && bd < 220 && (near >= 3 || (best.boss && rng() < 0.01)) && tick % 30 === 0) inp.dyn = true;
+        if (p.dynamite > 0 && bd > 90 && bd < 220 && (near >= 3 || (best.boss && rng() < 0.01) || (best.d.shield && best.shieldUp && rng() < 0.15)) && tick % 30 === 0) inp.dyn = true;
         // focus when it is getting hairy
         inp.focus = p.focus > 25 && (p.hp < 40 || near >= 4 || !!R.boss);
         // weapon choice: the strongest owned gun for the range

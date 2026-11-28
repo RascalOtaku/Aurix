@@ -8,7 +8,9 @@ SD.Run = function (opts) {
   R.mode = opts.mode || 'story';            // story | endless | daily
   R.seed = opts.seed >>> 0 || 1864;
   SD.rng = SD.makeRng(R.seed);
-  R.world = new SD.World(R.seed);
+  R.mapId = SD.map(opts.map).id;
+  R.world = new SD.World(R.seed, R.mapId);
+  R.map = R.world.map;
   R.t = 0; R.timeScale = 1; R.hitstop = 0; R.slow = 0;
   R.phase = 'intro'; R.phaseT = 0;
   R.wave = 0; R.waveDef = null; R.queue = []; R.spawnT = 0; R.waveKills = 0; R.waveTotal = 1;
@@ -19,7 +21,7 @@ SD.Run = function (opts) {
   R.stats = { waves: 0, bounty: 0, crits: 0, dynamite: 0, rift: false };
   const W = R.world;
   R.p = {
-    x: 790, y: W.street.y0 + 40, r: 8, vx: 0, vy: 0, hp: 100, maxHp: 100, speed: 118,
+    x: R.map.start.x, y: R.map.start.y, r: 8, vx: 0, vy: 0, hp: 100, maxHp: 100, speed: 118,
     aim: -Math.PI / 2, dir: 0, walk: 0, moving: false,
     weapons: { revolver: true }, cur: 'revolver', ammo: {}, reloadT: 0, fireT: 0, fanQ: 0, fanT: 0,
     dashT: 0, dashCd: 0, dvx: 0, dvy: 0, inv: 0, hurtFlash: 0,
@@ -33,15 +35,15 @@ SD.Run = function (opts) {
 SD.Run.prototype = {
   emit(ev, a, b, c) { SD.bus.emit(ev, a, b, c); },
   magSize(k) { return SD.WEAPONS[k].mag + (k === 'revolver' || k === 'winchester' || k === 'arc' ? this.p.up.cylinder * 2 : (k === 'coach' ? 0 : this.p.up.cylinder)); },
-  isRift() { return this.world.rift.on; },
+  isRift() { return this.world.rift.on; },     // has midnight torn the map open yet
+  has2089() { return this.map.era === '2089' || this.isRift(); },   // is 2089 tech in play (neon, rift guns)
 
   /* ===================================================================== waves */
   nextWave() {
     const R = this;
     R.wave++;
-    const story = R.mode !== 'endless' ? SD.WAVES[R.wave - 1] : null;
-    R.waveDef = story || (R.mode === 'endless' && R.wave <= 10 ? SD.WAVES[R.wave - 1] : SD.endlessWave(R.wave));
-    if (R.mode === 'endless' && R.wave <= 10) R.waveDef = SD.WAVES[R.wave - 1];
+    const waves = R.map.waves;
+    R.waveDef = R.mode !== 'endless' || R.wave <= waves.length ? waves[R.wave - 1] : SD.endlessWave(R.wave, R.map);
     const d = R.waveDef;
     R.queue = [];
     for (const [k, n] of Object.entries(d.mix)) for (let i = 0; i < n; i++) R.queue.push(k);
@@ -113,7 +115,11 @@ SD.Run.prototype = {
     R.spawnT -= dt;
     if (R.queue.length && R.spawnT <= 0 && alive < d.cap) {
       const kind = R.queue.shift();
-      const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, R.isRift());
+      let sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, R.isRift());
+      if (SD.ENEMIES[kind].static) { // a turret bolted to the map edge is a turret nobody can find: set it further in
+        const W = R.world, a = SD.ang(sp.x, sp.y, W.w / 2, W.h / 2), q = { x: sp.x + Math.cos(a) * 120, y: sp.y + Math.sin(a) * 120, r: 10 };
+        W.pushOut(q); if (W.reachable(q.x, q.y)) sp = q;
+      }
       R.spawnEnemy(kind, sp.x, sp.y);
       R.spawnT = Math.max(0.35, 1.25 - R.wave * 0.07) * (SD.rng.range(0.7, 1.3));
     }
@@ -225,7 +231,7 @@ SD.Run.prototype = {
   },
   spawnBoss(kind) {
     const R = this, W = R.world;
-    const b = kind === 'warden' ? R.spawnEnemy('warden', W.mine.x - 200, W.mine.y + 140) : R.spawnEnemy('reynolds', W.w - 80, (W.street.y0 + W.street.y1) / 2);
+    const at = R.map.bossAt(W, kind), b = R.spawnEnemy(kind, at.x, at.y);
     R.boss = b; R.emit('bossSpawn', b);
   },
   updateEnemies(dt) {
@@ -312,6 +318,7 @@ SD.Run.prototype = {
             if (e.dead || b.hit.includes(e.id)) continue;
             const ey = e.y - (e.d.fly ? (e.d.lift || 0) * 0.5 : 0);
             if (SD.dist2(b.x, b.y, e.x, ey) < (e.r + 4) * (e.r + 4)) {
+              if (R.shieldBlocks(e, b)) { b.dead = true; R.emit('shieldHit', e, b.x, b.y); R.sparks(b.x, b.y, 'metal'); break; }
               b.hit.push(e.id); if (b.hit.length === 1) R.hits++;
               R.damageEnemy(e, b.dmg, b, Math.atan2(b.vy, b.vx));
               if (b.chain > 0) R.chainArc(e, b);
@@ -327,6 +334,12 @@ SD.Run.prototype = {
       }
     }
     R.bullets = R.bullets.filter(b => !b.dead);
+  },
+  /* a raised shield stops bullets that come from in front of it; rail rounds and blasts get through */
+  shieldBlocks(e, b) {
+    const s = e.d.shield;
+    if (!s || !e.shieldUp || b.rail || e.shieldA == null) return false;
+    return Math.abs(SD.wrapAng(Math.atan2(-b.vy, -b.vx) - e.shieldA)) < s.arc;
   },
   chainArc(from, b) {
     const R = this; let src = from, n = b.chain;
@@ -462,7 +475,7 @@ SD.Run.prototype = {
     return 0;
   },
   canBuy(item) {
-    if (item.rift && !this.isRift()) return 'AFTER MIDNIGHT';
+    if (item.rift && !this.has2089()) return 'AFTER MIDNIGHT';
     if (this.owned(item.id) >= this.maxOf(item)) return 'SOLD OUT';
     if (item.id === 'whiskey' && this.p.hp >= this.p.maxHp) return 'FULL HEALTH';
     if (item.id === 'dynamite' && this.p.dynamite >= 9) return 'FULL';
@@ -570,6 +583,104 @@ SD.AI = {
       else { e.warn = 0.45; e.burst = 6; e.burstT = 0.45; e.cd = 2.4 - ph * 0.35; }
     }
     return SD.AI._approach(R, e, c, d.keep);
+  },
+  /* ---- Act II ---- */
+  _shield(R, e, dt, c) {
+    if (e.shieldA == null) e.shieldA = c.toP;
+    e.shieldA = SD.turnTo(e.shieldA, c.toP, e.d.shield.turn * dt);
+    e.face = e.shieldA;
+  },
+  // aims for a long moment with a visible sight line, stops tracking just before it fires
+  sniper(R, e, dt, c) {
+    const d = e.d; e.cd -= dt;
+    if (e.aiming) {
+      e.aimT += dt;
+      if (!c.los) { e.aiming = false; e.cd = 0.8; e.warn = 0; return [0, 0]; }
+      if (e.aimT < d.aim - 0.32) e.aimA = SD.turnTo(e.aimA, c.toP, 2.6 * dt);
+      e.face = e.aimA;
+      if (e.aimT >= d.aim) {
+        e.aiming = false; e.cd = d.cd * SD.rng.range(0.85, 1.2);
+        R.enemyShoot(e, e.aimA, { speed: d.bspeed, dmg: d.dmg, life: 1.2, col: '#ff5050' });
+        R.emit('sniperShot', e);
+      }
+      return [0, 0];
+    }
+    e.face = null;
+    if (e.cd <= 0 && c.los && c.dist < 420 && c.dist > 90) { e.aiming = true; e.aimT = 0; e.aimA = c.toP; e.warn = d.aim; R.emit('sniperAim', e); return [0, 0]; }
+    return SD.AI._approach(R, e, c, d.keep);
+  },
+  // walks in behind a riot shield and drops it for a moment to fire
+  enforcer(R, e, dt, c) {
+    SD.AI._shield(R, e, dt, c);
+    const m = SD.AI.gunner(R, e, dt, c);
+    if (e.burst > 0) e.lowT = 0.45; else e.lowT = (e.lowT || 0) - dt;
+    e.shieldUp = e.lowT <= 0 && e.spawnT <= 0;
+    e.face = e.shieldA;
+    return m ? [m[0] * 0.85, m[1] * 0.85, m[2]] : m;
+  },
+  marshal(R, e, dt, c) {
+    const d = e.d, f = e.hp / e.maxHp;
+    const ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
+    if (ph !== e.phase) {
+      e.phase = ph; R.emit('bossPhase', e, ph);
+      const n = ph === 2 ? 2 : 3;
+      for (let i = 0; i < n; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy(ph === 2 ? 'glitch' : 'enforcer', sp.x, sp.y); R.waveTotal++; }
+    }
+    SD.AI._shield(R, e, dt, c);
+    e.cd -= dt;
+    // the sweep: a beam that swings across the player; dash through it or get out of its arc
+    if (e.sweep) {
+      const S = e.sweep; S.t += dt;
+      if (S.t < S.warm) { e.shieldUp = false; return [0, 0]; }
+      const k = Math.min(1, (S.t - S.warm) / S.dur), a = S.a0 + (S.a1 - S.a0) * k;
+      S.a = a;
+      const x1 = e.x + Math.cos(a) * 560, y1 = e.y - 34 + Math.sin(a) * 560;
+      R.beams.push({ x0: e.x, y0: e.y - 34, x1, y1, t: 0.05, col: '#3ff0ff', fat: true });
+      const px = R.p.x - e.x, py = R.p.y - e.y, along = px * Math.cos(a) + py * Math.sin(a), off = Math.abs(-px * Math.sin(a) + py * Math.cos(a));
+      if (along > 0 && along < 560 && off < 12 && R.world.lineClear(e.x, e.y - 4, R.p.x, R.p.y - 4)) R.hurtPlayer(16, e.x, e.y);
+      if (k >= 1) { e.sweep = null; e.cd = 1.6 - ph * 0.2; }
+      e.shieldUp = false;
+      return [0, 0];
+    }
+    if (e.burst > 0) {
+      e.burstT -= dt; e.shieldUp = false;
+      if (e.burstT <= 0) { e.burst--; e.burstT = 0.09; for (let i = -2; i <= 2; i++) R.enemyShoot(e, c.toP + i * 0.14, { speed: d.bspeed }); R.emit('enemyShot', e); }
+      return [0, 0];
+    }
+    e.shieldUp = true;
+    if (e.cd <= 0) {
+      const roll = SD.rng(), turrets = R.enemies.filter(o => !o.dead && o.kind === 'turret').length;
+      if (roll < 0.38) { const dir = SD.rng.chance(0.5) ? 1 : -1, span = 1.1 + ph * 0.15; e.sweep = { t: 0, warm: 0.85 - ph * 0.1, dur: 1.25 - ph * 0.1, a0: c.toP - span * dir, a1: c.toP + span * dir, a: c.toP - span * dir }; e.warn = 0.8; R.emit('sweepWarn', e); }
+      else if (roll < 0.58 && ph >= 2 && turrets < 4) {
+        for (let i = 0; i < 2; i++) { const a = SD.rng() * Math.PI * 2, t = R.spawnEnemy('turret', e.x + Math.cos(a) * 70, e.y + Math.sin(a) * 50); R.world.pushOut(t); R.waveTotal++; }
+        e.cd = 1.8; R.emit('deploy', e);
+      } else { e.warn = 0.45; e.burst = 2 + ph; e.burstT = 0.45; e.cd = 2.3 - ph * 0.3; }
+    }
+    const m = SD.AI._approach(R, e, c, d.keep);
+    return [m[0] * 0.8, m[1] * 0.8, m[2]];
+  },
+  // Reynolds, come through the rift after you: his old tricks, plus he blinks
+  revenant(R, e, dt, c) {
+    const f = e.hp / e.maxHp, ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
+    if (ph !== e.phase && ph === 3) for (let i = 0; i < 2; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, true); R.spawnEnemy('sniper', sp.x, sp.y); R.waveTotal++; }
+    e.blink = (e.blink == null ? 3.5 : e.blink) - dt;
+    if (e.blink <= 0 && !(e.charge > 0) && !(e.burst > 0)) {
+      e.blink = SD.rng.range(3.4, 5.2) - ph * 0.5;
+      // land somewhere around the player that is on the map and that the flow field reaches; else stay put
+      const W = R.world; let to = null;
+      for (let k = 0; k < 10 && !to; k++) {
+        const a = SD.rng() * Math.PI * 2, r = SD.rng.range(140, 210), q = { x: R.p.x + Math.cos(a) * r, y: R.p.y + Math.sin(a) * r, r: e.r };
+        if (q.x < 40 || q.y < 40 || q.x > W.w - 40 || q.y > W.h - 40) continue;
+        W.pushOut(q); if (W.reachable(q.x, q.y)) to = q;
+      }
+      if (to) {
+        R.emit('teleport', e, e.x, e.y);
+        e.x = to.x; e.y = to.y;
+        e.flash = 0.25; e.cd = Math.min(e.cd, 0.35);
+        R.emit('blink', e);
+      }
+    }
+    return SD.AI.reynolds(R, e, dt, c);
   },
   warden(R, e, dt, c) {
     const d = e.d, f = e.hp / e.maxHp;
