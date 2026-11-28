@@ -265,6 +265,8 @@ function stateHash(R) {
     assert(R.world.rift.on && R.isRift(), 'rift on');
     const left = R.world.props.filter(p => SD.RIFT_SWAP_BACK[p.name] && p.sprite === p.name).length;
     assert(before > 15 && left === 0, 'props swapped back: ' + before + ' -> ' + left);
+    let rt = 0; for (let k = 0; k < R.world.tile.length; k++) if (R.world.riftTile[k]) rt++;
+    eq(rt, R.world.tile.length, 'every tile turned to 1864 ground');
     eq(R.map.music(R), 'frontier'); eq(R.map.weather(R), 'dust');
     SD.bus.clear(); SD.Game.wire();
   });

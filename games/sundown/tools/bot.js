@@ -1,17 +1,17 @@
 // Balance report: the autoplayer plays many full story runs and prints how far it gets, where it
 // dies, and how much damage each wave deals. Pure simulation, no drawing, so it runs fast.
-//   node bot.js [runs=20] [mode=story] [skill=1]
+//   node bot.js [runs=20] [mode=story] [skill=1] [map=sundown]
 'use strict';
 const H = require('./harness');
 const { makeBrain } = require('./brain');
 
 async function main() {
-  const runs = +(process.argv[2] || 20), mode = process.argv[3] || 'story', skill = process.argv[4] == null ? 1 : +process.argv[4];
+  const runs = +(process.argv[2] || 20), mode = process.argv[3] || 'story', skill = process.argv[4] == null ? 1 : +process.argv[4], map = process.argv[5] || 'sundown';
   const { SD } = await H.create({ load: false });
   const waves = {}, deaths = {}, ends = [], stuck = [];
   const t0 = Date.now();
   for (let i = 0; i < runs; i++) {
-    const R = new SD.Run({ mode, seed: 1000 + i * 7919 }), B = makeBrain(SD, { seed: i + 1, skill });
+    const R = new SD.Run({ mode, seed: 1000 + i * 7919, map }), B = makeBrain(SD, { seed: i + 1, skill });
     let w = 0, hp0 = R.p.hp, steps = 0, ws = 0, counted = 0;
     const cap = 60 * 60 * (mode === 'endless' ? 40 : 25);
     while (steps++ < cap && !R.dead && !R.won) {
@@ -29,7 +29,7 @@ async function main() {
     ends.push({ wave: R.wave, won: R.won, score: R.score, kills: R.kills, acc: R.shots ? R.hits / R.shots : 0 });
   }
   const won = ends.filter(e => e.won).length, avg = k => (ends.reduce((a, e) => a + e[k], 0) / ends.length);
-  console.log(`${runs} ${mode} runs at skill ${skill} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  console.log(`${runs} ${mode} runs on ${map} at skill ${skill} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   console.log(`reached dawn: ${won}/${runs}   average wave ${avg('wave').toFixed(1)}   average score ${avg('score').toFixed(0)}   accuracy ${(avg('acc') * 100).toFixed(0)}%`);
   if (stuck.length) console.log('timed out:', JSON.stringify(stuck));
   console.log('wave  cleared  avg-secs  avg-damage  avg-money-after  deaths-here');

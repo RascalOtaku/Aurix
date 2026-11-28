@@ -31,9 +31,9 @@ SD.ENEMIES = {
   // Act II
   sniper:  { sheet: 'Sharpshooter', hp: 60, speed: 54, r: 9, ai: 'sniper', keep: [230, 330], cd: 2.6, aim: 1.15, bspeed: 760, dmg: 24, bounty: 14, score: 200 },
   enforcer:{ sheet: 'Enforcer', hp: 170, speed: 46, r: 11, ai: 'enforcer', keep: [70, 170], cd: 2.3, burst: 3, burstGap: 0.14, bspeed: 260, dmg: 8, spread: 0.1, bounty: 18, score: 240, rift: true, shield: { arc: 1.2, turn: 1.7 } },
-  marshal: { sheet: 'Marshal', hp: 3000, speed: 50, r: 16, ai: 'marshal', boss: true, keep: [130, 230], bspeed: 300, dmg: 10, bounty: 250, score: 12000, rift: true, shield: { arc: 1.25, turn: 1.25 },
+  marshal: { sheet: 'Marshal', hp: 2400, speed: 50, r: 16, ai: 'marshal', boss: true, keep: [130, 230], bspeed: 300, dmg: 10, bounty: 250, score: 12000, rift: true, shield: { arc: 1.25, turn: 1.25 },
     title: 'MARSHAL-7', sub: 'RAINWIRE CIVIC ENFORCEMENT, YEAR 2089' },
-  revenant:{ sheet: 'Reynolds', hp: 4200, speed: 70, r: 14, ai: 'revenant', boss: true, keep: [110, 200], bspeed: 285, dmg: 11, bounty: 400, score: 20000, tint: '#3ff0ff',
+  revenant:{ sheet: 'Reynolds', hp: 4800, speed: 70, r: 14, ai: 'revenant', boss: true, keep: [110, 200], bspeed: 285, dmg: 11, bounty: 400, score: 20000, tint: '#3ff0ff',
     title: 'JIM REYNOLDS, UNSTUCK', sub: 'HE FOLLOWED YOU THROUGH THE RIFT' },
   warden:  { sheet: 'HoverDrone', hp: 3600, speed: 55, r: 34, ai: 'warden', fly: true, boss: true, bspeed: 190, dmg: 9, bounty: 400, score: 20000, scale: 2.6, lift: 40, rift: true,
     title: 'THE RAINWIRE WARDEN', sub: 'SECURITY DAEMON, YEAR 2089' },
@@ -55,14 +55,14 @@ SD.WAVES = [
 /* Rainwire, 2089 (Act II): neon units until midnight, then the frontier comes through the exchange. */
 SD.WAVES_RAINWIRE = [
   { hour: 0, mix: { glitch: 5, drone: 3 }, cap: 6 },
-  { hour: 1, mix: { glitch: 7, drone: 4, enforcer: 1 }, cap: 7 },
-  { hour: 2, mix: { glitch: 7, drone: 5, turret: 2, enforcer: 2 }, cap: 8 },
+  { hour: 1, mix: { glitch: 7, drone: 3, enforcer: 1 }, cap: 7 },
+  { hour: 2, mix: { glitch: 9, drone: 4, turret: 1, enforcer: 1 }, cap: 8 },
   { hour: 3, mix: { glitch: 8, drone: 6, turret: 2, enforcer: 3 }, cap: 9 },
   { hour: 4, mix: { glitch: 9, drone: 7, turret: 3, enforcer: 4 }, cap: 10 },
   { hour: 5, mix: { glitch: 4, drone: 3, enforcer: 2 }, cap: 7, boss: 'marshal' },
-  { hour: 6, mix: { outlaw: 8, rustler: 6, bandit: 3, drone: 3 }, cap: 10, rift: true },
-  { hour: 7, mix: { outlaw: 9, rustler: 6, bandit: 4, sniper: 2, bomber: 3, glitch: 4 }, cap: 11, rift: true },
-  { hour: 8, mix: { outlaw: 10, rustler: 8, bandit: 5, bomber: 4, sniper: 3, enforcer: 2 }, cap: 12, rift: true },
+  { hour: 6, mix: { outlaw: 10, rustler: 7, bandit: 4, drone: 3, enforcer: 1 }, cap: 11, rift: true },
+  { hour: 7, mix: { outlaw: 10, rustler: 7, bandit: 5, sniper: 3, bomber: 3, glitch: 4, enforcer: 2 }, cap: 12, rift: true },
+  { hour: 8, mix: { outlaw: 11, rustler: 9, bandit: 6, bomber: 4, sniper: 4, enforcer: 3 }, cap: 13, rift: true },
   { hour: 9, mix: { outlaw: 6, sniper: 2 }, cap: 8, boss: 'revenant', rift: true },
 ];
 SD.endlessWave = function (n, map) { // n > 10: past dawn, the night keeps going

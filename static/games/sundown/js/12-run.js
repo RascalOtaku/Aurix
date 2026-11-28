@@ -115,7 +115,11 @@ SD.Run.prototype = {
     R.spawnT -= dt;
     if (R.queue.length && R.spawnT <= 0 && alive < d.cap) {
       const kind = R.queue.shift();
-      const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, R.isRift());
+      let sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, R.isRift());
+      if (SD.ENEMIES[kind].static) { // a turret bolted to the map edge is a turret nobody can find: set it further in
+        const W = R.world, a = SD.ang(sp.x, sp.y, W.w / 2, W.h / 2), q = { x: sp.x + Math.cos(a) * 120, y: sp.y + Math.sin(a) * 120, r: 10 };
+        W.pushOut(q); if (W.reachable(q.x, q.y)) sp = q;
+      }
       R.spawnEnemy(kind, sp.x, sp.y);
       R.spawnT = Math.max(0.35, 1.25 - R.wave * 0.07) * (SD.rng.range(0.7, 1.3));
     }
@@ -633,7 +637,7 @@ SD.AI = {
       const x1 = e.x + Math.cos(a) * 560, y1 = e.y - 34 + Math.sin(a) * 560;
       R.beams.push({ x0: e.x, y0: e.y - 34, x1, y1, t: 0.05, col: '#3ff0ff', fat: true });
       const px = R.p.x - e.x, py = R.p.y - e.y, along = px * Math.cos(a) + py * Math.sin(a), off = Math.abs(-px * Math.sin(a) + py * Math.cos(a));
-      if (along > 0 && along < 560 && off < 12 && R.world.lineClear(e.x, e.y - 4, R.p.x, R.p.y - 4)) R.hurtPlayer(20, e.x, e.y);
+      if (along > 0 && along < 560 && off < 12 && R.world.lineClear(e.x, e.y - 4, R.p.x, R.p.y - 4)) R.hurtPlayer(16, e.x, e.y);
       if (k >= 1) { e.sweep = null; e.cd = 1.6 - ph * 0.2; }
       e.shieldUp = false;
       return [0, 0];
@@ -650,7 +654,7 @@ SD.AI = {
       else if (roll < 0.58 && ph >= 2 && turrets < 4) {
         for (let i = 0; i < 2; i++) { const a = SD.rng() * Math.PI * 2, t = R.spawnEnemy('turret', e.x + Math.cos(a) * 70, e.y + Math.sin(a) * 50); R.world.pushOut(t); R.waveTotal++; }
         e.cd = 1.8; R.emit('deploy', e);
-      } else { e.warn = 0.45; e.burst = 3 + ph; e.burstT = 0.45; e.cd = 2.3 - ph * 0.3; }
+      } else { e.warn = 0.45; e.burst = 2 + ph; e.burstT = 0.45; e.cd = 2.3 - ph * 0.3; }
     }
     const m = SD.AI._approach(R, e, c, d.keep);
     return [m[0] * 0.8, m[1] * 0.8, m[2]];

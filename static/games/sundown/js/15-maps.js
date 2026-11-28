@@ -141,7 +141,7 @@ SD.MAPS.rainwire = {
     if (t === T.lane_v) return T.rut_v;
     if (t === T.puddle) return T.sand;
     const n = (i * 13 + j * 7) % 11;
-    return n === 0 ? T.grass : n === 1 ? 4 : (i * 7 + j * 3) % 4;
+    return n === 0 ? T.grass : n === 1 ? 4 : 1 + (i * 7 + j * 3) % 3; // never 0: a 0 in riftTile means "not yet"
   },
   swap: SD.RIFT_SWAP_BACK,
   get waves() { return SD.WAVES_RAINWIRE; },

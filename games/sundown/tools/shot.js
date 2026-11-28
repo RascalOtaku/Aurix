@@ -55,6 +55,22 @@ async function main() {
   play(12, { god: true, until: r => r.boss && r.phaseT > 4 && r.bullets.length > 20 });
   G.draw(); save('07-warden');
 
+  // Act II: Rainwire, 2089
+  G.setMap('rainwire'); G.t = 40; G.draw(); save('08-rainwire-title');
+  G.start('story');
+  play(14, { god: true, until: r => r.phase === 'wave' && r.enemies.filter(e => !e.dead).length >= 4 && r.bullets.length > 3 });
+  SD.input.mode = 'kb'; G.draw(); save('09-rainwire-street');
+  const R2 = G.run, p2 = R2.p; p2.weapons.winchester = p2.weapons.coach = p2.weapons.arc = true; p2.up.hollow = 2; p2.maxHp = 150;
+  const skip2 = n => { R2.enemies.length = 0; R2.queue.length = 0; R2.bullets.length = 0; R2.bossPending = null; R2.boss = null; R2.wave = n - 1; R2.nextWave(); };
+  skip2(6); play(14, { god: true, until: r => r.boss && r.boss.sweep && r.boss.sweep.t > r.boss.sweep.warm + 0.3 });
+  G.draw(); save('10-marshal');
+  skip2(7); play(6, { god: true, until: r => r.world.rift.on && r.world.rift.r > 520 });
+  G.draw(); save('11-rainwire-rift');
+  p2.weapons.rail = true; skip2(10);
+  play(14, { god: true, until: r => r.boss && r.phaseT > 4 && r.bullets.length > 12 });
+  G.draw(); save('12-revenant');
+  G.setMap('sundown');
+
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
     G.start('story'); const b2 = makeBrain(SD, { seed: 3 }); SD.input.mode = 'pad'; // no mouse crosshair: the bot aims with a stick
