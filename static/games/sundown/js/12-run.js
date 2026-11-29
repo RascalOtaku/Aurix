@@ -60,6 +60,10 @@ SD.Run.prototype = {
     return q;
   },
   living() { return this.players.filter(q => !q.down); },
+  // somewhere for an outlaw to appear, out of sight of every gunslinger still standing
+  spawnPoint(rift) { const L = this.living(), a = L[0] || this.players[0]; return this.world.spawnPoint(SD.rng, a.x, a.y, rift, L.slice(1)); },
+  // what an outlaw pays: a posse splits a thinner bounty
+  bountyOf(e) { return this.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty; },
   lead() { return this.players.find(q => !q.down) || this.players[0]; },
   anyFocus() { return this.players.some(q => q.focusing); },
   // the gunslinger an enemy is after: the nearest one standing, with a little stickiness so it does not dither
@@ -203,7 +207,7 @@ SD.Run.prototype = {
     R.spawnT -= dt;
     if (R.queue.length && R.spawnT <= 0 && alive < R.waveCap()) {
       const kind = R.queue.shift();
-      let sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, R.isRift());
+      let sp = R.spawnPoint(R.isRift());
       if (SD.ENEMIES[kind].static) { // a turret bolted to the map edge is a turret nobody can find: set it further in
         const W = R.world, a = SD.ang(sp.x, sp.y, W.w / 2, W.h / 2), q = { x: sp.x + Math.cos(a) * 120, y: sp.y + Math.sin(a) * 120, r: 10 };
         W.pushOut(q); if (W.reachable(q.x, q.y)) sp = q;
@@ -219,9 +223,9 @@ SD.Run.prototype = {
     if (R.queue.length || R.bossPending) return;
     if (R.enemies.some(e => !e.dead)) return;
     R.stats.waves = R.wave;
-    for (const q of R.players) if (q.down) R.getUp(q, 30);
     R.emit('waveClear', R.wave);
     R.setPhase('clear');
+    for (const q of R.players) if (q.down) R.getUp(q, 30);   // after the phase changes, so the clear banner is the one that shows
   },
   leaveShop() { if (this.rec) this.rec.event(this, 'leave'); this.nextWave(); },
 
@@ -303,7 +307,9 @@ SD.Run.prototype = {
     const a = SD.ang(fromX, fromY, p.x, p.y); p.vx += Math.cos(a) * 120; p.vy += Math.sin(a) * 120;
     R.emit('hurt', dmg, p);
     if (p.hp <= 0) {
+      const wasF = R.anyFocus();
       p.hp = 0; p.down = true; p.reviveT = 0; p.focusing = false; p.fanQ = 0; p.dashT = 0;
+      if (wasF && !R.anyFocus()) R.emit('focusOff');
       if (R.players.every(q => q.down)) { R.dead = true; R.emit('playerDie', p); R.hitstop = 0.2; }
       else { R.emit('playerDown', p); R.hitstop = 0.12; }
     }
@@ -348,10 +354,10 @@ SD.Run.prototype = {
       if (Math.hypot(e.vx, e.vy) > 8) e.walk += dt * spd / 9;
       if (!d.static) e.dir = SD.dir8(e.face != null ? e.face : toP);
       // anti-stuck: anything that has not seen the player for a long while comes back in from a fresh spot
-      if (!los && !e.boss && e.spawnT <= 0) { e.lostT = (e.lostT || 0) + dt; if (e.lostT > (d.static ? 10 : 16)) { const sp = W.spawnPoint(SD.rng, p.x, p.y, R.isRift()); e.x = sp.x; e.y = sp.y; e.lostT = 0; e.spawnT = 0.6; R.emit('teleport', e, e.x, e.y); } }
+      if (!los && !e.boss && e.spawnT <= 0) { e.lostT = (e.lostT || 0) + dt; if (e.lostT > (d.static ? 10 : 16)) { const sp = R.spawnPoint(R.isRift()); e.x = sp.x; e.y = sp.y; e.lostT = 0; e.spawnT = 0.6; R.emit('teleport', e, e.x, e.y); } }
       else e.lostT = 0;
       // contact damage
-      if (dist < e.r + p.r + 2 && d.ai !== 'rusher' && !d.fly && e.spawnT <= 0) R.hurtPlayer(6, e.x, e.y);
+      if (d.ai !== 'rusher' && !d.fly && e.spawnT <= 0) for (const q of R.players) if (!q.down && SD.dist(e.x, e.y, q.x, q.y) < e.r + q.r + 2) R.hurtPlayer(6, e.x, e.y, q);
     }
     R.p = R.lead();
     R.enemies = R.enemies.filter(e => !e.dead || e.deadT < 1.2);
@@ -383,7 +389,7 @@ SD.Run.prototype = {
     R.score += Math.round(e.d.score * mult);
     p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4));
     // bounty: coins that fly out and get pulled to you
-    let v = R.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty; const n = Math.min(8, Math.ceil(v / 4));
+    let v = R.bountyOf(e); const n = Math.min(8, Math.ceil(v / 4));
     for (let i = 0; i < n; i++) { const c = Math.ceil(v / (n - i)); v -= c; R.pickups.push({ kind: 'coin', v: c, x: e.x, y: e.y, vx: SD.rng.range(-70, 70), vy: SD.rng.range(-70, 70), t: 0, life: 14 }); } // sim rng: coins are money, so their scatter must replay
     if (SD.rng() < (e.boss ? 1 : 0.07)) R.pickups.push({ kind: 'health', v: e.boss ? 60 : 20, x: e.x, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (SD.rng() < 0.05) R.pickups.push({ kind: 'dynamite', v: 1, x: e.x + 6, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
@@ -675,7 +681,7 @@ SD.AI = {
   reynolds(R, e, dt, c) {
     const d = e.d, f = e.hp / e.maxHp;
     const ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
-    if (ph !== e.phase) { e.phase = ph; R.emit('bossPhase', e, ph); if (ph === 2) for (let i = 0; i < 3; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy(i ? 'outlaw' : 'bomber', sp.x, sp.y); R.waveTotal++; } if (ph === 3) for (let i = 0; i < 4; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy('rustler', sp.x, sp.y); R.waveTotal++; } }
+    if (ph !== e.phase) { e.phase = ph; R.emit('bossPhase', e, ph); if (ph === 2) for (let i = 0; i < 3; i++) { const sp = R.spawnPoint(); R.spawnEnemy(i ? 'outlaw' : 'bomber', sp.x, sp.y); R.waveTotal++; } if (ph === 3) for (let i = 0; i < 4; i++) { const sp = R.spawnPoint(); R.spawnEnemy('rustler', sp.x, sp.y); R.waveTotal++; } }
     e.cd -= dt; e.aT -= dt;
     if (e.charge > 0) { e.charge -= dt; if (c.dist < 22) R.hurtPlayer(18, e.x, e.y); return [Math.cos(e.chargeA), Math.sin(e.chargeA), 300]; }
     if (e.burst > 0) { e.burstT -= dt; if (e.burstT <= 0) { e.burst--; e.burstT = 0.07; R.enemyShoot(e, c.toP + (e.burst - 3) * 0.12, { speed: d.bspeed }); R.emit('enemyShot', e); } return [0, 0]; }
@@ -727,7 +733,7 @@ SD.AI = {
     if (ph !== e.phase) {
       e.phase = ph; R.emit('bossPhase', e, ph);
       const n = ph === 2 ? 2 : 3;
-      for (let i = 0; i < n; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy(ph === 2 ? 'glitch' : 'enforcer', sp.x, sp.y); R.waveTotal++; }
+      for (let i = 0; i < n; i++) { const sp = R.spawnPoint(); R.spawnEnemy(ph === 2 ? 'glitch' : 'enforcer', sp.x, sp.y); R.waveTotal++; }
     }
     SD.AI._shield(R, e, dt, c);
     e.cd -= dt;
@@ -767,7 +773,7 @@ SD.AI = {
   // Reynolds, come through the rift after you: his old tricks, plus he blinks
   revenant(R, e, dt, c) {
     const f = e.hp / e.maxHp, ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
-    if (ph !== e.phase && ph === 3) for (let i = 0; i < 2; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, true); R.spawnEnemy('sniper', sp.x, sp.y); R.waveTotal++; }
+    if (ph !== e.phase && ph === 3) for (let i = 0; i < 2; i++) { const sp = R.spawnPoint(true); R.spawnEnemy('sniper', sp.x, sp.y); R.waveTotal++; }
     e.blink = (e.blink == null ? 3.5 : e.blink) - dt;
     if (e.blink <= 0 && !(e.charge > 0) && !(e.burst > 0)) {
       e.blink = SD.rng.range(3.4, 5.2) - ph * 0.5;

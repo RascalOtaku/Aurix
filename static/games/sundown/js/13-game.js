@@ -28,6 +28,7 @@ SD.Game = {
     this.run = new SD.Run({ mode, seed, map: this.mapId, players: this.players, daily: this.daily && mode === 'daily' ? this.daily.key : 0 });
     this.replay = null;
     SD.input.coop = this.players === 2;
+    if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
     SD.bus.emit('phase', this.run.phase, this.run);
     const p = this.run.p; this.cx = p.x + (this.players > 1 ? 13 : 0); this.cy = p.y;
@@ -241,7 +242,7 @@ SD.Game = {
     });
     on('kill', e => {
       A.play(e.d.fly || e.d.static ? 'explode' : 'die', e.boss ? 1 : 0.5);
-      if (e.boss) { shake(14); G.whiteout = 0.7; G.say(e.d.title + ' IS DOWN', '+' + e.d.bounty + ' BOUNTY', { color: 'y', dur: 2.6 }); if (G.run) A.music(G.run.map.music(G.run)); }
+      if (e.boss) { shake(14); G.whiteout = 0.7; G.say(e.d.title + ' IS DOWN', '+' + (G.run ? G.run.bountyOf(e) : e.d.bounty) + ' BOUNTY', { color: 'y', dur: 2.6 }); if (G.run) A.music(G.run.map.music(G.run)); }
       G.gore(e);
     });
     on('enemyShot', () => { if (G.throttle('es', 0.04)) A.play('enemyShot', 0.45); });
@@ -302,6 +303,9 @@ SD.Game = {
     if (R.np > 1) { const [a, b] = R.players; tx = (a.x + b.x) / 2; ty = (a.y + b.y) / 2 - 18; }
     if (G.state === 'title') { const T = R.map.title; tx = T.x + Math.sin(t * 0.07) * T.ax; ty = T.y + Math.sin(t * 0.05) * T.ay; }
     if (R.boss && R.phase === 'wave') { tx = SD.lerp(tx, R.boss.x, 0.18); ty = SD.lerp(ty, R.boss.y, 0.18); }
+    if (R.np > 1) for (const q of R.players) {   // never lean so far that one of the posse leaves the screen
+      tx = SD.clamp(tx, q.x - SD.W / 2 + 24, q.x + SD.W / 2 - 24); ty = SD.clamp(ty, q.y - 20 - SD.H / 2 + 40, q.y - 20 + SD.H / 2 - 30);
+    }
     const k = G.state === 'title' ? 1 : 1 - Math.pow(0.0008, dt);
     G.cx = SD.lerp(G.cx, tx, k); G.cy = SD.lerp(G.cy, ty, k);
   },
