@@ -551,6 +551,44 @@ function stateHash(R) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  await test('a 30 Hz screen still records a replay that verifies through the saloon', () => {
+    const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('sundown'); G.start('story');
+    const B = makeBrain(SD, { seed: 4 });
+    for (let i = 0; i < 100 * 17 && !G.run.dead && !G.pending; i++) {
+      if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); }
+      G.stepFrame((2 + i % 4) * SD.DT, B.think(G.run), null);   // two to five sim steps a frame, as on a 30 Hz display or after a hitch
+    }
+    const rep = SD.Replay.close(G.run, null);
+    assert(rep.ev.some(e => e[1] === 'leave'), 'went to the saloon');
+    const v = SD.Replay.verify(clone(rep));
+    assert(v.verified, 'verified, drift ' + v.drift + ', ' + v.steps + ' of ' + rep.steps + ' steps');
+    G.toTitle();
+  });
+
+  await test('broken and bent replays are refused or end cleanly, never throw', () => {
+    const { rep } = recordRun({ secs: 60, seed: 9 });
+    const cut = clone(rep); cut.st[0] = cut.st[0].slice(0, Math.floor(cut.st[0].length / 2));
+    let v; try { v = SD.Replay.verify(cut); } catch (e) { v = { threw: e.message }; }
+    assert(!v.threw && !v.verified, 'a cut-off stream ends as out of step: ' + JSON.stringify(v));
+    const P = SD.Replay.player(clone(cut)); for (let i = 0; i < rep.steps + 10 && !P.done; i++) P.advance(); assert(P.done && !P.verified, 'the player stops too');
+    for (const k of ['checks', 'ev', 'result']) { const b = clone(rep); delete b[k]; eq(SD.Replay.problem(b), 'DAMAGED REPLAY', 'no ' + k); }
+    const won = clone(rep); won.result.won = !won.result.won; assert(!SD.Replay.verify(won).verified, 'a claimed dawn that never came');
+    const kills = clone(rep); kills.result.kills += 5; assert(!SD.Replay.verify(kills).verified, 'claimed kills');
+    const day = clone(rep); day.mode = 'daily'; day.daily = 20261129; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN");
+    day.seed = SD.dailySeed(new Date(2026, 10, 29)).seed; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN", 'right seed, but no ill wind');
+    day.mut = SD.dailyMut(20261129); eq(SD.Replay.problem(day), null, 'that day\'s seed and wind pass');
+    const p6 = recordRun({ mode: 'contract', contract: 'sixbullets', secs: 40, seed: 5 }).rep;
+    const pv = SD.Replay.verify(clone(p6)); assert(pv.verified && pv.posterOk, 'a poster under its own rules');
+    const off = SD.Replay.verify(Object.assign(clone(p6), { mut: [] })); assert(!off.posterOk, 'a poster with its rules taken off is not that poster');
+    eq(SD.Replay.problem(Object.assign(clone(p6), { goal: 0 })), 'DAMAGED REPLAY');
+    // a replay too big to keep is refused without clearing out the others
+    for (const k of Object.keys(env.store)) if (/^sundown\.(replay|replays)/.test(k)) delete env.store[k];
+    SD.Replay.save('keep', clone(rep)); const lim = SD.Replay.LIMIT; SD.Replay.LIMIT = SD.Replay.size(rep) + 100;
+    const big = clone(rep); big.pad = 'x'.repeat(SD.Replay.size(rep) + 200);
+    assert(!SD.Replay.save('big', big), 'too big'); SD.Replay.LIMIT = lim;
+    eq(SD.Replay.list().map(e => e.slot).join(), 'keep', 'the other replay is still there'); SD.Replay.remove('keep'); eq(SD.Replay.list().length, 0);
+  });
+
   await test('the game keeps the last night and your bests, makes room in storage, and lists them', () => {
     for (const k of Object.keys(env.store)) if (/^sundown\.(replay|replays|best)/.test(k)) delete env.store[k];
     const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('sundown'); G.start('story');

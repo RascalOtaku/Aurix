@@ -134,7 +134,7 @@ static/games/sundown/
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           57 headless tests
+  test.js           59 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
@@ -154,7 +154,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 57 tests
+node test.js              # 59 tests
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
@@ -186,6 +186,7 @@ which is where they should sit. Two stars sit near the bot's median winning scor
 best. Rules change nothing when they are off, so old replays and the demos still verify (SIMVER 3).
 
 A verified replay is also the groundwork for online leaderboards: a server could run the same
-playback as `verify.js` before it accepts a score, so a score only counts if its night reproduces it.
+playback as `verify.js` before it accepts a score, so a score only counts if its night reproduces it. `verify.js` also checks that a daily night was ridden on that day's town and wind, and fails a poster
+replay ridden under rules other than the poster has now (the game itself still plays such a replay).
 
 It needs a human playtest; the numbers to change are all in `js/10-data.js`.
