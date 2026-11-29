@@ -163,9 +163,10 @@ SD.MAPS.rainwire = {
 /* the map a run, title backdrop or best score belongs to */
 SD.map = id => SD.MAPS[id] || SD.MAPS.sundown;
 
-/* where scores live. Sundown keeps the Act I keys so nobody loses a best score */
-SD.bestKey = (mapId, mode, dayKey) => {
-  const pre = SD.map(mapId).id === 'sundown' ? '' : SD.map(mapId).id + '.';
+/* where scores live. Sundown keeps the Act I keys so nobody loses a best score; a posse of two
+   keeps its own board, since two guns score faster than one */
+SD.bestKey = (mapId, mode, dayKey, players) => {
+  const pre = (SD.map(mapId).id === 'sundown' ? '' : SD.map(mapId).id + '.') + (players === 2 ? 'posse.' : '');
   return mode === 'daily' ? 'daily.' + pre + (dayKey || 0) : 'best.' + pre + mode;
 };
 SD.beatKey = mapId => SD.map(mapId).id === 'sundown' ? 'beatStory' : 'beatStory.' + SD.map(mapId).id;

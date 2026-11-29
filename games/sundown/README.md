@@ -10,6 +10,11 @@ night is fought in a wet neon block of the city the rift came from, and at midni
 other way: 1864 pours out of the data exchange, the asphalt turns to dirt, the vending machines
 turn back into barrels, and the rain turns to dust.
 
+**Posse of two.** Pick POSSE OF TWO on the title (second row) and a friend rides with you on the
+same screen. Player one keeps the keyboard and mouse (or the first pad), player two takes a
+controller. Each of you has your own health, dynamite, dash and focus; the purse, the gun rack and
+the saloon upgrades are shared, so every purchase arms you both.
+
 Every sprite comes from the three packs (Frontier 1864, Frontier Saloon, Rainwire 2089).
 Every sound and all the music are synthesised live with WebAudio. No audio files, no network
 requests, no build step: it is plain HTML and JavaScript that runs from a folder.
@@ -45,6 +50,14 @@ It needs Python 3 and Pillow. Without it the game still runs and draws coloured 
   dynamite, or put a rail round through the shield.
 - **The Last Chance Saloon** between waves: whiskey, dynamite, two frontier guns, six upgrades, and after midnight two guns from 2089.
 - **Modes:** Story (survive to dawn), Endless (waves keep coming and scaling), Daily Ride (everyone gets the same town and waves for the day; your best is saved per day). Each map keeps its own best scores.
+
+**Riding as a posse:**
+
+- **Down, not out.** At zero health you go down instead of dying. Stand over your partner for 2.5 seconds to get them up (with 40 percent of their health). Anyone still down when a wave is cleared gets up with 30. The night ends only when both of you are down at once.
+- **One screen.** The camera follows the middle of the two of you and a leash keeps you within one screen of each other. Enemies hunt whichever of you is nearest.
+- **Harder nights.** Waves have 1.8 times the outlaws, 1.5 times as many on the street at once, 1.2 times the health (1.9 times for bosses) and hit 15 percent harder. Saloon prices are 1.6 times higher and bounties pay 80 percent. All of it is `SD.POSSE` in `js/12-run.js`.
+- **Separate records.** Posse runs keep their own best scores, per map and mode.
+- **Controllers:** with one pad, player one plays on keyboard and mouse and the pad is player two. With two pads, each player has one. Either player can pause.
 
 | | Keyboard and mouse | Controller (PlayStation or Xbox) |
 |---|---|---|
@@ -82,21 +95,23 @@ static/games/sundown/
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           30 headless tests
+  test.js           39 headless tests
   bot.js            balance report from an autoplayer
   shot.js           screenshots, demo GIF and MP4 through the real draw code
 ```
 
 The simulation is deterministic: a fixed 60 Hz step, a seeded RNG for gameplay and a separate one
-for cosmetics, and input arrives as one snapshot per step. The same code runs in the browser and in
+for cosmetics (since v1.2 the coin scatter uses the gameplay RNG too, so replays of the same seed
+and inputs match exactly), and input arrives as one snapshot per step. The same code runs in the browser and in
 Node, so the tests, the balance bot and the screenshots all exercise the game exactly as shipped.
 
 The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 30 tests
+node test.js              # 39 tests
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
+node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
 node shot.js --gif        # out/*.png, out/demo.gif, out/demo.mp4 (the video needs ffmpeg)
 ```
 
@@ -104,9 +119,14 @@ node shot.js --gif        # out/*.png, out/demo.gif, out/demo.mp4 (the video nee
 
 Tuned with the autoplayer, which aims with lead and dodges what it can see, so it is better than
 most people. With snipers and shield enforcers added to Sundown's later waves, at skill 0.6 it
-reaches dawn in 16 of 20 story runs there; the Warden is the wall (about 65 damage taken on wave 10).
+reaches dawn in 20 of 20 story runs there (16 of 20 before the coin fix changed the dice); the Warden
+is the wall (about 65 damage taken on wave 10).
 
 On Rainwire it reaches dawn in 21 of 30 at both skill 1 and 0.6. MARSHAL-7 is the wall there; the waves right after midnight are a breather
 on purpose, and the Revenant is the closer.
+
+As a posse, two autoplayers at skill 0.6 reach dawn in 15 of 16 story runs on Sundown and 16 of 16 on
+Rainwire, going down now and then and getting each other back up. That is close to solo on purpose:
+two people should feel the extra pressure, not a harder game.
 
 It needs a human playtest; the numbers to change are all in `js/10-data.js`.

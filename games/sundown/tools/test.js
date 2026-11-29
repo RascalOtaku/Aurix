@@ -69,7 +69,7 @@ function stateHash(R) {
     const R = autoplay(SD, new SD.Run({ mode: 'story', seed: 11 }), 60, { god: true });
     assert(R.wave >= 2 || R.phase === 'shop' || R.phase === 'clear', 'stuck on wave ' + R.wave + ' phase ' + R.phase);
     assert(R.kills >= 9, 'kills ' + R.kills);
-    assert(R.p.money > 30, 'earned bounty');
+    assert(R.stats.bounty > 0, 'earned bounty');
   });
 
   await test('a full story run reaches dawn (god mode, all ten waves and both bosses)', () => {
@@ -160,7 +160,7 @@ function stateHash(R) {
   });
 
   await test('menus: keyboard confirm on the title starts a story run; pause and resume', () => {
-    const G = SD.Game; G.toTitle(); eq(SD.UI.sel, 1, 'title opens on STORY');
+    const G = SD.Game; G.toTitle(); eq(SD.UI.sel, 2, 'title opens on STORY');
     const inp = SD.blankInput(); inp.confirm = true; G.stepFrame(SD.DT, inp); eq(G.state, 'play'); eq(G.mode, 'story');
     const p = SD.blankInput(); p.pause = true; G.stepFrame(SD.DT, p); eq(G.state, 'pause');
     G.stepFrame(SD.DT, p); eq(G.state, 'play');
@@ -330,7 +330,7 @@ function stateHash(R) {
   });
 
   await test('the title switches maps, and each map keeps its own best score', () => {
-    const G = SD.Game; G.init(); G.setMap('sundown'); eq(SD.UI.sel, 1);
+    const G = SD.Game; G.init(); G.setMap('sundown'); eq(SD.UI.sel, 2);
     const l = SD.blankInput(); SD.UI.sel = 0; l.right = true; G.stepFrame(SD.DT, l);
     eq(G.mapId, 'rainwire'); eq(G.run.mapId, 'rainwire', 'backdrop follows'); eq(G.state, 'title');
     G.draw();
@@ -348,12 +348,141 @@ function stateHash(R) {
     G.setMap('sundown');
   });
 
+
+  /* ---------------------------------------------------------------- the posse: two players */
+  await test('a posse of two shares the purse, the gun rack and the upgrades, but not health or ammo', () => {
+    const R = new SD.Run({ mode: 'story', seed: 77, players: 2 }), [a, b] = R.players;
+    eq(R.players.length, 2); eq(R.np, 2); assert(SD.dist(a.x, a.y, b.x, b.y) > 10, 'they start side by side');
+    a.money = 900; eq(b.money, 900, 'one purse'); b.money -= 100; eq(a.money, 800);
+    const it = id => SD.SHOP.find(s => s.id === id);
+    R.has2089 = () => true;
+    assert(R.buy(it('rail')), 'bought the rail gun'); assert(a.weapons.rail && b.weapons.rail, 'both carry it');
+    eq(a.cur, 'rail'); eq(b.cur, 'rail'); eq(b.ammo.rail, R.magSize('rail'));
+    eq(R.canBuy(it('whiskey')), 'FULL HEALTH');
+    b.hp = 40; eq(R.canBuy(it('whiskey')), null, 'one of them is hurt'); R.buy(it('whiskey')); eq(b.hp, 85); eq(a.hp, 100);
+    R.buy(it('duster')); eq(a.maxHp, 125); eq(b.maxHp, 125); eq(b.hp, 125); eq(a.up.duster, 1, 'bought once');
+    b.ammo.revolver = 0; eq(a.ammo.revolver, R.magSize('revolver'), 'own ammo');
+    b.dynamite = 9; eq(R.canBuy(it('dynamite')), null, 'P1 still has room'); a.dynamite = 9; eq(R.canBuy(it('dynamite')), 'FULL');
+  });
+
+  await test('two guns face bigger waves, a wider spawn cap and tougher bosses', () => {
+    const one = new SD.Run({ mode: 'story', seed: 5 }), two = new SD.Run({ mode: 'story', seed: 5, players: 2 });
+    const n = d => Object.values(d.mix).reduce((x, y) => x + y, 0), sz = d => Object.values(d.mix).reduce((x, y) => x + Math.round(y * SD.POSSE.count), 0);
+    eq(one.queue.length, n(one.waveDef)); eq(two.queue.length, sz(two.waveDef));
+    assert(two.waveCap() > one.waveCap(), 'cap');
+    const b1 = one.spawnEnemy('reynolds', 800, 400), b2 = two.spawnEnemy('reynolds', 800, 400);
+    eq(Math.round(b2.maxHp), Math.round(b1.maxHp * SD.POSSE.boss));
+    const o1 = one.spawnEnemy('outlaw', 800, 400), o2 = two.spawnEnemy('outlaw', 800, 400); eq(Math.round(o2.maxHp), Math.round(o1.maxHp * SD.POSSE.hp), 'grunts a little tougher');
+  });
+
+  await test('down but not out: stand over a fallen partner to get them up; the run ends only when both fall', () => {
+    const R = new SD.Run({ mode: 'story', seed: 9, players: 2 }), [a, b] = R.players;
+    const seen = []; SD.bus.on('playerDown', p => seen.push('down' + p.idx)); SD.bus.on('revive', p => seen.push('up' + p.idx));
+    R.phase = 'wave'; R.queue = []; R.enemies = [];
+    b.x = a.x + 200; b.y = a.y;
+    assert(R.hurtPlayer(500, b.x + 5, b.y, b)); assert(b.down, 'P2 is down'); assert(!R.dead, 'the run goes on'); eq(seen[0], 'down1');
+    eq(R.hurtPlayer(10, b.x, b.y, b), false, 'no kicking a man when he is down');
+    const e = R.spawnEnemy('outlaw', b.x + 20, b.y); e.spawnT = 0; eq(R.targetFor(e), a, 'enemies go after whoever is standing');
+    R.enemies = []; R.queue = ['outlaw']; R.spawnT = 1e9;   // keep the wave open so clearing it does not stand P2 up
+    for (let i = 0; i < 60; i++) R.step(SD.blankInput(), SD.blankInput());
+    assert(b.down, 'nobody near: still down');
+    a.x = b.x - 10; a.y = b.y; R.p = a;
+    for (let i = 0; i < 60 * (SD.Run.REVIVE + 0.3); i++) R.step(SD.blankInput(), SD.blankInput());
+    assert(!b.down, 'back up'); eq(b.hp, Math.round(b.maxHp * 0.4)); assert(b.inv > 0, 'a moment of grace'); assert(seen.includes('up1'));
+    b.inv = 0; R.hurtPlayer(500, b.x, b.y, b); a.inv = 0; R.hurtPlayer(500, a.x, a.y, a);
+    assert(R.dead, 'both down ends the run');
+  });
+
+  await test('a partner who fell during a wave gets up when the wave is cleared', () => {
+    const R = new SD.Run({ mode: 'story', seed: 10, players: 2 }), b = R.players[1];
+    R.phase = 'wave'; R.queue = []; R.enemies = []; R.bossPending = null;
+    R.hurtPlayer(500, b.x, b.y, b); assert(b.down);
+    R.checkClear(); eq(R.phase, 'clear'); assert(!b.down); eq(b.hp, 30);
+  });
+
+  await test('the posse stays on one screen, enemies hunt the nearest gunslinger, and the flow field leads to both', () => {
+    const R = new SD.Run({ mode: 'story', seed: 12, players: 2 }), [a, b] = R.players;
+    R.phase = 'wave'; R.queue = []; R.enemies = [];
+    a.x = 300; a.y = 500; b.x = 1500; b.y = 500;
+    R.step(SD.blankInput(), SD.blankInput());
+    assert(Math.abs(b.x - a.x) <= SD.Run.LEASH.x + 1, 'leashed in x: ' + Math.abs(b.x - a.x));
+    const e = R.spawnEnemy('outlaw', b.x + 30, b.y); e.spawnT = 0; eq(R.targetFor(e), b);
+    const f = R.spawnEnemy('outlaw', a.x - 30, a.y); f.spawnT = 0; eq(R.targetFor(f), a);
+    R.world.nav.dirty = true; R.world.nav.update(a.x, a.y, [b]);
+    const N = R.world.nav, at = (x, y) => N.dist[Math.floor(y / 16) * N.cols + Math.floor(x / 16)];
+    eq(at(a.x, a.y), 0); eq(at(b.x, b.y), 0, 'both are goals');
+    // the Marshal's sweep hits everyone in the beam
+    R.world.props.length = 0; R.phase = 'wave';
+    const m = R.spawnEnemy('marshal', 800, 500); m.spawnT = 0; a.x = 900; a.y = 500; b.x = 1000; b.y = 500; a.inv = b.inv = 0; a.hp = b.hp = 100;
+    m.sweep = { t: 5, warm: 0, dur: 1, a0: 0, a1: 0, a: 0 }; SD.AI.marshal(R, m, SD.DT, { dist: 100, toP: 0, los: true, dx: 100, dy: 0 });
+    assert(a.hp < 100 && b.hp < 100, 'the beam hit both: ' + a.hp + ' ' + b.hp);
+  });
+
+  await test('a posse run is deterministic from its seed and inputs', () => {
+    const go = () => { const R = new SD.Run({ mode: 'story', seed: 4242, players: 2 }); autoplay2(SD, R, 40, { brainSeed: 3 }); return stateHash(R) + '|' + R.players[1].x.toFixed(3) + '|' + R.players[1].hp; };
+    eq(go(), go());
+  });
+
+  await test('a full posse story run reaches dawn on both maps (god mode, two autoplayers)', () => {
+    for (const map of ['sundown', 'rainwire']) {
+      const R = new SD.Run({ mode: 'story', seed: 31, players: 2, map }); autoplay2(SD, R, 60 * 22, { god: true });
+      assert(R.won, map + ' did not reach dawn: wave ' + R.wave + ' ' + R.phase);
+    }
+  });
+
+  await test('two-player input: player two gets their own pad and never takes player one off the mouse', () => {
+    const K = SD.input; K.coop = true; K.mode = 'kb'; K.keys = {}; K.pressed = {};
+    fakePads(env, [{ axes: [1, 0, 0, -1], buttons: [7, 0] }]);
+    eq(K.p1Pad(), -1, 'one pad: P1 keeps the keyboard'); eq(K.p2Pad(), 0);
+    const s2 = K.samplePad(K.p2Pad()); assert(s2.mx > 0.9 && s2.fire && s2.dash && s2.aimVec && s2.aimVec.y < 0, 'pad snapshot');
+    eq(K.mode, 'kb', 'mode untouched');
+    const s1 = K.sample(); eq(s1.mx, 0, 'P1 does not read the pad'); assert(s1.aimScreen, 'P1 still aims with the mouse');
+    eq(K.samplePad(0).dash, false, 'a press is an edge, not a hold');
+    fakePads(env, [{ buttons: [] }, { axes: [0, 1, 0, 0], buttons: [] }]);
+    eq(K.p1Pad(), 0); eq(K.p2Pad(), 1); assert(K.samplePad(1).my > 0.9);
+    // through the game loop: P2's stick moves P2
+    const G = SD.Game; G.init(); G.setPlayers(2); G.start('story');
+    const b = G.run.players[1], x0 = b.x; G.run.phase = 'wave'; G.run.queue = [];
+    fakePads(env, [{ axes: [1, 0, 0, 0] }]);
+    for (let i = 0; i < 30; i++) G.frame(SD.DT);
+    assert(b.x > x0 + 20, 'P2 walked right: ' + (b.x - x0));
+    const pz = SD.blankInput(); pz.pause = true; G.stepFrame(SD.DT, SD.blankInput(), pz); eq(G.state, 'pause', 'either player can pause');
+    G.stepFrame(SD.DT, SD.blankInput(), pz); eq(G.state, 'play');
+    delete env.sandbox.navigator; K.coop = false; G.setPlayers(1);
+  });
+
+  await test('the title picks a posse; two players keep their own best scores; every screen draws with two', () => {
+    const G = SD.Game; G.init(); G.setPlayers(1); G.toTitle();
+    const r = SD.blankInput(); SD.UI.sel = 1; r.right = true; G.stepFrame(SD.DT, r); eq(G.players, 2); eq(SD.store.get('players', 1), 2, 'remembered');
+    G.t = 3; G.draw();
+    G.start('story'); eq(G.run.np, 2); autoplayGame(SD, G, 6); G.draw();
+    const b = G.run.players[1]; b.inv = 0; G.run.hurtPlayer(999, b.x, b.y, b); G.draw();
+    G.run.setPhase('shop'); eq(G.state, 'shop'); G.draw(); G.state = 'play'; G.run.leaveShop();
+    G.run.score = 1234; G.finish(true); eq(SD.store.get('best.posse.story', 0), 1234); eq(SD.store.get('best.story', 0) === 1234, false, 'solo board untouched'); G.draw();
+    G.setMap('rainwire'); G.start('daily'); eq(G.run.np, 2); G.run.score = 55; G.finish(false); eq(SD.store.get(SD.bestKey('rainwire', 'daily', SD.dailySeed().key, 2), 0), 55);
+    G.setPlayers(1); G.setMap('sundown'); G.toTitle();
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
 
 function autoplayGame(SD, G, secs) {
-  const B = makeBrain(SD, { seed: 2 });
-  for (let i = 0; i < secs * 60; i++) { if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); } G.stepFrame(SD.DT, B.think(G.run)); }
+  const B = makeBrain(SD, { seed: 2 }), B2 = makeBrain(SD, { seed: 3, seat: 1 });
+  for (let i = 0; i < secs * 60; i++) { if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); } G.stepFrame(SD.DT, B.think(G.run), G.run.np > 1 ? B2.think(G.run) : null); }
+}
+// two autoplayers, one in each seat
+function autoplay2(SD, R, secs, o) {
+  o = o || {}; const B = makeBrain(SD, { seed: o.brainSeed || 1, skill: o.skill == null ? 1 : o.skill }), B2 = makeBrain(SD, { seed: (o.brainSeed || 1) + 50, skill: o.skill == null ? 1 : o.skill, seat: 1 });
+  for (let i = 0; i < secs * 60 && !R.dead && !R.won; i++) {
+    if (R.phase === 'shop') { B.shop(R); R.leaveShop(); }
+    if (o.god) for (const q of R.players) if (!q.down) q.hp = Math.max(q.hp, 50);
+    R.step(B.think(R), B2.think(R));
+  }
+  return R;
+}
+// a fake Gamepad API: pads[i] = { axes: [lx, ly, rx, ry], buttons: [indices held] }
+function fakePads(env, pads) {
+  env.sandbox.navigator = { getGamepads: () => pads.map((p, i) => p && { connected: true, id: 'pad' + i, axes: p.axes || [0, 0, 0, 0], buttons: Array.from({ length: 16 }, (_, k) => ({ pressed: (p.buttons || []).includes(k), value: (p.buttons || []).includes(k) ? 1 : 0 })) }) };
 }

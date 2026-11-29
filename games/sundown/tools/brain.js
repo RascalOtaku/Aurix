@@ -5,13 +5,15 @@
 function makeBrain(SD, o) {
   o = o || {};
   const skill = o.skill == null ? 1 : o.skill;   // 0..1: reaction and aim
+  const seat = o.seat || 0;                       // which of the posse this brain plays
   const rng = SD.makeRng(o.seed || 99);
   let tick = 0, strafe = 1, strafeT = 0, fireToggle = false, aimErr = 0;
   return {
     think(R) {
       const inp = SD.blankInput(); tick++;
-      const p = R.p, W = R.world;
-      if (R.dead || R.phase === 'shop') return inp;
+      const p = R.players ? R.players[seat] : R.p, W = R.world;
+      if (R.dead || p.down || R.phase === 'shop') return inp;
+      const mate0 = R.players && R.players.find(q => q !== p);
       // pick a target: the nearest live enemy, preferring ones in line of sight
       let best = null, bd = 1e9;
       for (const e of R.enemies) {
@@ -21,6 +23,7 @@ function makeBrain(SD, o) {
         if (e.boss) d -= 60;
         if (e.shieldUp && e.shieldA != null && Math.abs(SD.wrapAng(SD.ang(e.x, e.y, p.x, p.y) - e.shieldA)) < e.d.shield.arc && !SD.WEAPONS[p.cur].rail) d += 140; // a raised shield is a poor target
         if (e.kind === 'sniper' && e.aiming) d -= 90; // the one about to shoot you
+        if (mate0 && !mate0.down) d += 0.5 * SD.dist(mate0.x, mate0.y, e.x, e.y); // a posse works the same side of the street
         if (d < bd) { bd = d; best = e; }
       }
       // threats: enemy bullets heading at us
@@ -59,6 +62,14 @@ function makeBrain(SD, o) {
       }
       // stay away from walls of props by nudging toward open ground (the flow field points to us, so use the map centre)
       if (p.x < 60 || p.x > W.w - 60 || p.y < 80 || p.y > W.h - 60) { const a = SD.ang(p.x, p.y, W.w / 2, W.h / 2); mx += Math.cos(a); my += Math.sin(a); }
+      // the posse: get a downed partner back up (keep shooting while you stand over them), and never wander off
+      const mate = R.players && R.players.find(q => q !== p);
+      if (mate) {
+        const md = SD.dist(p.x, p.y, mate.x, mate.y), a = SD.ang(p.x, p.y, mate.x, mate.y);
+        if (mate.down && dd > 40) { if (md > 16) { mx = Math.cos(a); my = Math.sin(a); } else mx = my = 0; }
+        else if (md > 300) { mx += Math.cos(a) * 0.8; my += Math.sin(a) * 0.8; }
+        else if (md < 30 && !mate.down) { mx -= Math.cos(a) * 0.5; my -= Math.sin(a) * 0.5; }
+      }
       if (danger) {
         const a = Math.atan2(danger.vy, danger.vx) + Math.PI / 2 * strafe;
         mx = Math.cos(a); my = Math.sin(a);
@@ -98,8 +109,9 @@ function makeBrain(SD, o) {
       const bought = [];
       for (let pass = 0; pass < 3; pass++) for (const id of order) {
         const it = SD.SHOP.find(s => s.id === id);
-        if (id === 'whiskey' && R.p.hp > R.p.maxHp * 0.7) continue;
-        if (id === 'dynamite' && R.p.dynamite >= 4) continue;
+        const all = R.players || [R.p];
+        if (id === 'whiskey' && all.every(q => q.hp > q.maxHp * 0.7)) continue;
+        if (id === 'dynamite' && all.every(q => q.dynamite >= 4)) continue;
         if (!R.canBuy(it) && R.buy(it)) bought.push(id);
       }
       return bought;

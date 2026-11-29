@@ -5,7 +5,7 @@
 SD.input = {
   keys: {}, pressed: {}, mouse: { x: SD.W / 2, y: SD.H / 2, down: false, right: false, moved: false },
   mode: 'kb', // 'kb' | 'pad' | 'touch'
-  pad: null, padPrev: {},
+  pad: null, padPrev: {}, coop: false,  // coop: a second gunslinger on a pad (see p1Pad / p2Pad)
   touch: { move: null, aim: null, buttons: {} },
   canvas: null, scale: 1, offX: 0, offY: 0,
 
@@ -37,7 +37,7 @@ SD.input = {
     canvas.addEventListener('touchmove', tmove, { passive: false });
     canvas.addEventListener('touchend', tend, { passive: false });
     canvas.addEventListener('touchcancel', tend, { passive: false });
-    addEventListener('gamepadconnected', () => { K.mode = 'pad'; });
+    addEventListener('gamepadconnected', () => { if (!K.coop) K.mode = 'pad'; });
   },
   toLogical(cx, cy, out) {
     const r = this.canvas.getBoundingClientRect();
@@ -64,23 +64,31 @@ SD.input = {
     delete this.touch.buttons[t.identifier];
   },
   /* ---- gamepad ---- */
-  readPad() {
-    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
-    const pads = navigator.getGamepads(); let p = null;
-    for (const q of pads) if (q && q.connected) { p = q; break; }
+  pads() {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return [];
+    return [...navigator.getGamepads()].filter(q => q && q.connected);
+  },
+  // In a two-player run, player two always has a pad. With one pad plugged in, player one stays on
+  // keyboard and mouse; with two, player one takes the first pad (and can still use the keyboard).
+  p1Pad() { return !this.coop ? 0 : this.pads().length >= 2 ? 0 : -1; },
+  p2Pad() { return this.pads().length >= 2 ? 1 : 0; },
+  readPad(index, quiet) {
+    const p = this.pads()[index || 0];
     if (!p) return null;
+    const prevKey = index || 0; if (!this.padPrevs) this.padPrevs = {};
     const dz = (x, y, d) => { const m = Math.hypot(x, y); if (m < d) return [0, 0]; const k = Math.min(1, (m - d) / (1 - d)) / m; return [x * k, y * k]; };
     const b = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
     const cur = { a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7), back: b(8), start: b(9), up: b(12), down: b(13), left: b(14), right: b(15) };
     const ls = dz(p.axes[0] || 0, p.axes[1] || 0, 0.18), rs = dz(p.axes[2] || 0, p.axes[3] || 0, 0.22);
-    const edge = {}; for (const k in cur) edge[k] = cur[k] && !this.padPrev[k];
-    this.padPrev = cur;
-    if (Object.values(cur).some(v => v) || Math.hypot(ls[0], ls[1]) > 0 || Math.hypot(rs[0], rs[1]) > 0) this.mode = 'pad';
+    const prev = this.padPrevs[prevKey] || {}, edge = {}; for (const k in cur) edge[k] = cur[k] && !prev[k];
+    this.padPrevs[prevKey] = cur; this.padPrev = cur;
+    if (!quiet && (Object.values(cur).some(v => v) || Math.hypot(ls[0], ls[1]) > 0 || Math.hypot(rs[0], rs[1]) > 0)) this.mode = 'pad';
     return { cur, edge, ls, rs, id: p.id || '' };
   },
-  rumble(strong, ms) {
+  rumble(strong, ms, index) {
+    if (index != null && index < 0) return; // that player is on the keyboard
     try {
-      const pads = navigator.getGamepads && navigator.getGamepads(); const p = pads && [...pads].find(q => q && q.connected);
+      const p = this.pads()[index || 0];
       if (p && p.vibrationActuator) p.vibrationActuator.playEffect('dual-rumble', { duration: ms || 120, strongMagnitude: strong, weakMagnitude: strong * 0.6 });
     } catch (e) { /* not supported */ }
   },
@@ -106,7 +114,7 @@ SD.input = {
     s.confirm = !!(P.Enter || P.Space || P.Mouse0 || P.KeyE); s.back = !!(P.Escape || P.Backspace);
     s.any = Object.keys(P).length > 0;
     // gamepad
-    const g = this.readPad();
+    const pi = this.p1Pad(), g = pi >= 0 ? this.readPad(pi) : null;
     if (g) {
       if (Math.hypot(g.ls[0], g.ls[1]) > 0) { s.mx = g.ls[0]; s.my = g.ls[1]; }
       if (this.mode === 'pad') {
@@ -134,6 +142,25 @@ SD.input = {
     }
     const m = Math.hypot(s.mx, s.my); if (m > 1) { s.mx /= m; s.my /= m; }
     this.pressed = {};
+    return s;
+  },
+
+  /* Player two's snapshot: one pad, read without touching the keyboard state or the input mode. */
+  samplePad(index) {
+    const s = SD.blankInput(); s.mode = 'pad';
+    const g = this.readPad(index, true);
+    if (!g) return s;
+    s.mx = g.ls[0]; s.my = g.ls[1];
+    if (Math.hypot(g.rs[0], g.rs[1]) > 0.25) s.aimVec = { x: g.rs[0], y: g.rs[1] };
+    s.fire = g.cur.rt; s.alt = g.cur.lb; s.focus = g.cur.lt;
+    s.reload = g.edge.x; s.dyn = g.edge.rb; s.dash = g.edge.a; s.pause = g.edge.start; if (g.edge.y) s.swap = 1;
+    s.up = g.edge.up; s.down = g.edge.down; s.left = g.edge.left; s.right = g.edge.right; s.confirm = g.edge.a; s.back = g.edge.b;
+    const ly = g.ls[1], lx = g.ls[0], H = '_stick2_' + index;
+    if (!this[H] && Math.abs(ly) > 0.6) { if (ly < 0) s.up = true; else s.down = true; this[H] = true; }
+    else if (!this[H] && Math.abs(lx) > 0.6) { if (lx < 0) s.left = true; else s.right = true; this[H] = true; }
+    else if (Math.abs(ly) < 0.3 && Math.abs(lx) < 0.3) this[H] = false;
+    s.any = Object.values(g.edge).some(v => v);
+    const m = Math.hypot(s.mx, s.my); if (m > 1) { s.mx /= m; s.my /= m; }
     return s;
   },
 };

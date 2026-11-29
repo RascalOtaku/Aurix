@@ -67,6 +67,10 @@ SD.R = {
       const w = SD.assets.white[name];
       if (w) { g.globalAlpha = Math.min(1, o.flash) * (o.alpha == null ? 1 : o.alpha); g.drawImage(w, col * s.fw, row * s.fh, s.fw, s.fh, dx, dy, dw, dh); }
     }
+    if (o.hue) { // additive pass in one colour (player two)
+      const h = SD.assets.tinted(name, o.hue[0]);
+      if (h) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = o.hue[1] * (o.alpha == null ? 1 : o.alpha); g.drawImage(h, col * s.fw, row * s.fh, s.fw, s.fh, dx, dy, dw, dh); g.globalCompositeOperation = 'source-over'; }
+    }
     if (o.tint) { // additive colour pass (rift glitch, burning)
       g.globalCompositeOperation = 'lighter'; g.globalAlpha = o.tint[1];
       const w = SD.assets.white[name] || im;
