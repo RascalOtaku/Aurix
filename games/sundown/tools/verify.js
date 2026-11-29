@@ -1,0 +1,25 @@
+// Plays a saved replay back with no screen and says whether it reproduces the night it claims.
+//   node verify.js path/to/night.sdreplay [more files...]
+// Exit code 0 when every file verifies. This is the check an online leaderboard would run before
+// accepting a score: the replay is the proof.
+'use strict';
+const fs = require('fs');
+const H = require('./harness');
+
+(async () => {
+  const files = process.argv.slice(2);
+  if (!files.length) { console.log('usage: node verify.js file.sdreplay [...]'); process.exit(2); }
+  const { SD } = await H.create({ assets: false });
+  let bad = 0;
+  for (const f of files) {
+    let rep = null; try { rep = SD.Replay.parse(fs.readFileSync(f, 'utf8')); } catch (e) { /* unreadable */ }
+    const why = rep ? SD.Replay.problem(rep) : 'not a Sundown replay';
+    if (why) { bad++; console.log('FAIL  ' + f + ': ' + why.toLowerCase()); continue; }
+    const t0 = Date.now(), v = SD.Replay.verify(rep), r = rep.result;
+    const what = SD.map(rep.map).name + ' ' + rep.mode + (rep.players === 2 ? ' posse' : '') + ', ' + (r.won ? 'dawn' : 'wave ' + r.wave) + ', score ' + r.score;
+    if (v.verified && r.full) console.log('OK    ' + f + ': ' + what + ' (' + v.steps + ' steps, ' + (Date.now() - t0) + ' ms)');
+    else if (v.verified) console.log('OK    ' + f + ': ' + what + ', cut short so no final result to check');
+    else { bad++; console.log('FAIL  ' + f + ': claims ' + what + ' but plays back to ' + (v.won ? 'dawn' : 'wave ' + v.wave) + ', score ' + v.score + (v.drift != null ? ', out of step from step ' + v.drift : '')); }
+  }
+  process.exit(bad ? 1 : 0);
+})();

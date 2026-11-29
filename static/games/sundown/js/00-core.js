@@ -4,7 +4,7 @@
 'use strict';
 var SD = (typeof window !== 'undefined' ? (window.SD = window.SD || {}) : {});
 
-SD.VERSION = '1.2.0';
+SD.VERSION = '1.3.0';
 SD.W = 640;            // logical screen size in world pixels (scaled up with nearest-neighbour)
 SD.H = 360;
 SD.DT = 1 / 60;        // fixed simulation step
@@ -56,6 +56,10 @@ SD.dailySeed = function (date) {
 SD.store = {
   get(k, def) { try { const v = (typeof localStorage !== 'undefined') && localStorage.getItem('sundown.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } },
   set(k, v) { try { if (typeof localStorage !== 'undefined') localStorage.setItem('sundown.' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } },
+  // raw strings, for big values (replays): setRaw says whether it fit
+  getRaw(k) { try { return (typeof localStorage !== 'undefined' && localStorage.getItem('sundown.' + k)) || null; } catch (e) { return null; } },
+  setRaw(k, v) { try { if (typeof localStorage === 'undefined') return false; localStorage.setItem('sundown.' + k, v); return true; } catch (e) { return false; } },
+  del(k) { try { if (typeof localStorage !== 'undefined') localStorage.removeItem('sundown.' + k); } catch (e) { /* ignore */ } },
 };
 
 /* tiny event bus: the sim emits, audio/ui/fx listen. Keeps the sim free of side effects. */

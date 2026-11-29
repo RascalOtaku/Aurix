@@ -1,5 +1,5 @@
 // Screenshots and a demo GIF, rendered headlessly through the real draw code.
-//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse)
+//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse, replays)
 //   node shot.js --gif        -> also out/demo.gif and out/demo.mp4 (needs ffmpeg on PATH)
 'use strict';
 const fs = require('fs');
@@ -87,6 +87,28 @@ async function main() {
   play(20, { god: true, until: r => r.boss && r.phase === 'wave' && r.phaseT > 3 && r.bullets.length > 8 && Math.abs(r.boss.y - G.cy) < 130 && Math.abs(r.boss.x - G.cx) < 260 });
   G.draw(); save('16-posse-marshal');
   G.setPlayers(1); G.setMap('sundown');
+
+  // replays: record two nights the way the game does, then the screens that show them
+  const record = (map, players, seed, secs) => {
+    const R = new SD.Run({ mode: 'story', seed, map, players }), B = makeBrain(SD, { seed: seed + 1, skill: 1 }), B2 = makeBrain(SD, { seed: seed + 2, skill: 1, seat: 1 });
+    for (let i = 0; i < secs * 60 && !R.dead && !R.won; i++) { if (R.phase === 'shop') { B.shop(R); R.leaveShop(); } R.step(B.think(R), players > 1 ? B2.think(R) : null); }
+    return SD.Replay.close(R, {});
+  };
+  const repA = record('sundown', 1, 64, 330), repB = record('rainwire', 2, 90, 200);
+  SD.Replay.save('best.story', repA, 'BEST'); SD.Replay.save('last', repB);
+  G.toTitle(); SD.UI.openReplays(); SD.UI.repSel = 1; G.t = 40; G.draw(); save('17-replays');
+  G.watch(repA, { from: 'replays' }); G.replay.speed = 2;
+  for (let i = 0; i < 60 * 120; i++) { G.stepFrame(SD.DT, SD.blankInput()); const R = G.run; if (R.wave >= 3 && R.phase === 'wave' && R.enemies.filter(e => !e.dead).length >= 5 && R.bullets.length > 5) break; }
+  SD.input.mode = 'pad'; G.draw(); save('18-replay-watch');
+  G.replay.speed = 8; for (let i = 0; i < 60 * 200 && !G.replay.P.done; i++) G.stepFrame(SD.DT, SD.blankInput());
+  for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, SD.blankInput());
+  G.draw(); save('19-replay-verified');
+  G.toTitle(); G.watch(SD.DEMOS[1], { attract: true });
+  for (let i = 0; i < 60 * 120; i++) { G.stepFrame(SD.DT, SD.blankInput()); const R = G.run; if (R.wave >= 2 && R.phase === 'wave' && R.enemies.filter(e => !e.dead).length >= 5 && R.bullets.length > 4) break; }
+  G.t = 41; G.draw(); save('20-attract-demo');
+  G.lastReplay = repA; G.lastResult = { won: false, score: repA.result.score, wave: repA.result.wave, kills: repA.result.kills, bestCombo: 14, bounty: 410, acc: 47, time: repA.result.time, best: repA.result.score, newBest: true, mode: 'story', clock: repA.result.clock, map: 'sundown', players: 1, replay: true };
+  G.run = SD.Replay.player(repA).R; G.state = 'over'; SD.UI.openEnd(); SD.UI.endSel = 1; G.draw(); save('21-end-watch-it-back');
+  G.toTitle();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
