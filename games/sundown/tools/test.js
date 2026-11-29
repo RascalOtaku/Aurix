@@ -781,7 +781,11 @@ function stateHash(R) {
     for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl()); G.finish(true);
     eq(G.lastResult.contract, 'drygulch'); eq(G.lastResult.bounty2.stars, 1); G.draw();
     const end = SD.UI.endItems(G); eq(end[3].act, 'board'); SD.UI.endSel = 3; press({ confirm: true }); eq(SD.UI.screen, 'board'); eq(SD.UI.boardSel, 3, 'back on the poster you rode');
-    G.draw(); press({ back: true }); eq(SD.UI.screen, 'title');
+    // a tap on another poster picks it and shows its details; a second tap on it rides
+    G.draw(); const h0 = SD.UI.hits.find(h => h.i === 0), at0 = { x: h0.x + 5, y: h0.y + 5 };
+    press({ tap: at0 }); eq(SD.UI.screen, 'board', 'first tap only picks'); eq(SD.UI.boardSel, 0); eq(G.state, 'title');
+    G.draw(); press({ tap: at0 }); eq(G.state, 'play', 'second tap rides'); eq(G.run.contract, 'greenhorn');
+    G.toTitle(); SD.UI.openBoard(); G.draw(); press({ back: true }); eq(SD.UI.screen, 'title');
     // custom night once the stars are in
     SD.store.set('stars.greenhorn', 3); SD.store.set('stars.goldfever', 1);
     SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'custom'); press({ confirm: true }); eq(SD.UI.screen, 'custom'); G.draw();

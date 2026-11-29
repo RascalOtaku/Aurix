@@ -322,13 +322,14 @@ SD.UI = {
     if (inp.up) s = (s + n - B.cols) % n;
     if (inp.down) s = (s + B.cols) % n;
     if (s !== this.boardSel) { this.boardSel = s; SD.audio.play('blip', 0.5); }
-    const pt = this.pointer(inp);
+    // a click rides only the poster that was already picked before this frame (by a tap, the keys, or resting the mouse on it)
+    const pt = this.pointer(inp), was = this.boardSel;
     if (pt.hover >= 0 && this.hits[pt.hover].i < 100) this.boardSel = this.hits[pt.hover].i;
     if (pt.click) {
       if (pt.hit < 0) return;
       const h = this.hits[pt.hit];
       if (h.i === 101) { this.screen = 'title'; SD.audio.play('select'); }
-      else if (h.i === 100 || h.i === this.boardSel) this.rideContract(G, L[this.boardSel]);
+      else if (h.i === 100 || h.i === was) this.rideContract(G, L[this.boardSel]);
       else { this.boardSel = h.i; SD.audio.play('blip', 0.5); }   // a tap picks first; a second tap rides
       return;
     }
