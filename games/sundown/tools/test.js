@@ -790,7 +790,11 @@ function stateHash(R) {
     eq(G.custom.mut.join(), 'glass,keg'); eq(SD.store.get('custom').mut.join(), 'glass,keg', 'remembered');
     SD.UI.custSel = SD.UI.customRows(G).findIndex(r => r.act === 'ride'); press({ confirm: true });
     eq(G.state, 'play'); eq(G.run.mut.join(), 'glass,keg'); eq(G.run.p.maxHp, 40); G.draw();
-    for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl()); G.finish(false); assert(SD.store.get('best.story.mut.glass,keg', null) !== null || G.lastResult.score === 0, 'custom rules keep their own best');
+    for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl());
+    const plain = SD.bestKey(G.run.mapId, 'story', 0, 1), plainWas = SD.store.get(plain, 0);
+    G.run.score = 77; G.finish(false);
+    eq(SD.store.get(SD.UI.customKey(G), 0), 77, 'custom rules keep their own best'); eq(SD.UI.customKey(G), plain + '.mut.glass+keg');
+    eq(SD.store.get(plain, 0), plainWas, 'the plain story best is untouched');
     G.start('story'); eq(G.run.mut.join(), 'glass,keg', 'ride again keeps the rules');
     G.toTitle(); G.start('story', {}); eq(G.run.mut.length, 0, 'the title story has no rules');
     G.toTitle();
