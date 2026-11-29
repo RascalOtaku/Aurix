@@ -131,7 +131,10 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (!rep || rep.fmt !== FMT || !Array.isArray(rep.st)) return 'NOT A SUNDOWN REPLAY';
       if (rep.sim !== SD.SIMVER) return 'RECORDED ON ' + (rep.game ? 'V' + rep.game : 'ANOTHER VERSION') + ', THIS IS V' + SD.VERSION;
       if (!SD.MAPS[rep.map]) return 'UNKNOWN MAP';
-      if (rep.st.length !== (rep.players === 2 ? 2 : 1)) return 'DAMAGED REPLAY';
+      if (rep.st.length !== (rep.players === 2 ? 2 : 1) || rep.st.some(s => typeof s !== 'string')) return 'DAMAGED REPLAY';
+      if (!Array.isArray(rep.checks) || !Array.isArray(rep.ev) || !rep.result || typeof rep.result !== 'object' || !(rep.steps >= 0) || typeof rep.seed !== 'number') return 'DAMAGED REPLAY';
+      // a daily night has to be ridden on that day's town and waves
+      if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed)) return 'NOT THAT DAY\'S TOWN';
       return null;
     },
 
@@ -141,7 +144,11 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const why = SD.Replay.problem(rep); if (why) throw new Error(why);
       const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false });
       const P = { rep, R, dec: rep.st.map(s => new Decoder(s)), ci: 0, ei: 0, drift: null, done: false, shops: [] };
+      // a cut-off or edited stream ends playback as out of step instead of throwing out of the game loop
       P.advance = function () {
+        try { return step(); } catch (e) { if (P.drift == null) P.drift = R.steps; P.done = true; P.verified = false; P.broken = true; return false; }
+      };
+      const step = function () {
         if (P.done) return false;
         if (R.phase === 'shop') {
           const bought = [];
@@ -172,12 +179,13 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     },
     // play a whole replay with no screen; used by the verifier and the tests
     verify(rep) {
-      const P = SD.Replay.player(rep);
+      const P = SD.Replay.player(rep);   // throws only for a file problem() refuses
       let guard = rep.steps + 4096;
       while (!P.done && guard-- > 0) P.advance();
       if (!P.done) P.finish();
       const R = P.R;
-      return { verified: P.drift == null && R.score === rep.result.score, drift: P.drift, score: R.score, wave: R.wave, kills: R.kills, won: !!R.won, steps: R.steps };
+      const r = rep.result, same = R.score === r.score && R.wave === r.wave && R.kills === r.kills && !!R.won === !!r.won;
+      return { verified: P.drift == null && same, drift: P.drift, score: R.score, wave: R.wave, kills: R.kills, won: !!R.won, steps: R.steps };
     },
 
     /* ------------------------------------------------------------------ keeping them */
@@ -188,6 +196,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     save(slot, rep, label) {
       if (!rep) return false;
       const data = JSON.stringify(rep), key = 'replay.' + slot;
+      if (data.length > SD.Replay.LIMIT) return false;   // too big on its own: refuse it before clearing room for it
       let idx = SD.Replay.index().filter(e => e.slot !== slot);
       const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date,
         score: rep.result.score, wave: rep.result.wave, won: rep.result.won, size: data.length };
@@ -197,7 +206,6 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
         const order = idx.slice().sort((a, b) => (a.slot.startsWith('best.') - b.slot.startsWith('best.')) || a.date - b.date);
         const gone = order[0]; idx = idx.filter(e => e !== gone); total -= gone.size || 0; SD.store.del('replay.' + gone.slot);
       }
-      if (data.length > SD.Replay.LIMIT) return false;
       if (!SD.store.setRaw(key, data)) return false;
       idx.unshift(entry); SD.store.set('replays', idx);
       return true;
@@ -205,9 +213,12 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     load(slot) { const raw = SD.store.getRaw('replay.' + slot); try { return raw ? JSON.parse(raw) : null; } catch (e) { return null; } },
     remove(slot) { SD.store.del('replay.' + slot); SD.store.set('replays', SD.Replay.index().filter(e => e.slot !== slot)); },
     // what the replays screen lists: the last run first, then bests, newest first
+    // the index is kept in step by save() and remove(), so this never reads the replays themselves
     list() {
-      const idx = SD.Replay.index().filter(e => SD.store.getRaw('replay.' + e.slot));
-      return idx.sort((a, b) => (b.slot === 'last') - (a.slot === 'last') || b.date - a.date);
+      const raw = SD.store.getRaw('replays') || '[]', C = SD.Replay._list;
+      if (C && C.raw === raw) return C.out.slice();
+      const out = SD.Replay.index().slice().sort((a, b) => (b.slot === 'last') - (a.slot === 'last') || b.date - a.date);
+      SD.Replay._list = { raw, out }; return out.slice();
     },
     describe(e) {
       const m = SD.map(e.map), mode = e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY';

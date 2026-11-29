@@ -142,7 +142,8 @@ SD.Game = {
         if (G.carry) inp = G.mergePresses(G.carry, inp);
         if (inp2 && G.carry2) inp2 = G.mergePresses(G.carry2, inp2);
         G.acc += dt; let first = true, n = 0;
-        while (G.acc >= SD.DT && n < 6) { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
+        // stop the moment a step opens the saloon: a step taken after it would be stamped past the visit and break the replay
+        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
         G.carry = n === 0 ? inp : null; G.carry2 = n === 0 ? inp2 : null;
         if (n >= 6) G.acc = 0;
       }
