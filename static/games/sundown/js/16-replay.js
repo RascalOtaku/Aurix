@@ -12,7 +12,7 @@
    their new values as zigzag varints (aim is sent as a wrapped delta from the last aim). */
 'use strict';
 
-SD.SIMVER = 2;            // bump whenever a change to the sim would make old replays play out differently
+SD.SIMVER = 3;            // bump whenever a change to the sim would make old replays play out differently
 
 (function () {
   const AIM = 4096, FIELDS = 7, CHECK_EVERY = 600, FMT = 'sundown-replay';
