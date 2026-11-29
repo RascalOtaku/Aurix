@@ -24,6 +24,15 @@ SD.assets = {
     this.ready = true;
   },
   sheet(name) { return this.M && this.M.sheets ? this.M.sheets[name] : null; },
+  // a sheet's white silhouette filled with one colour (source-in), cached; drawn additively over the sprite
+  tints: {},
+  tinted(name, col) {
+    const k = name + col; if (k in this.tints) return this.tints[k];
+    const w = this.white[name]; if (!w) return (this.tints[k] = null);
+    const c = this.makeCanvas(w.width, w.height), x = c.getContext('2d');
+    x.drawImage(w, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, w.width, w.height);
+    return (this.tints[k] = c);
+  },
 
   /* ---- font: Rainwire Mono, pre-tinted into a few colours (source-in) ---- */
   FONT_COLORS: { w: '#f4ecd8', y: '#ffd166', r: '#ff4d4d', c: '#3ff0ff', m: '#ff3ec8', g: '#7dff8a', k: '#14100c', d: '#9a8f7a', o: '#ff9a3c' },

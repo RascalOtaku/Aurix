@@ -6,6 +6,7 @@
 SD.Run = function (opts) {
   const R = this;
   R.mode = opts.mode || 'story';            // story | endless | daily
+  R.np = opts.players === 2 ? 2 : 1;        // the posse: one or two gunslingers on one screen
   R.seed = opts.seed >>> 0 || 1864;
   SD.rng = SD.makeRng(R.seed);
   R.mapId = SD.map(opts.map).id;
@@ -19,21 +20,52 @@ SD.Run = function (opts) {
   R.score = 0; R.combo = 0; R.comboT = 0; R.kills = 0; R.shots = 0; R.hits = 0; R.bestCombo = 0; R.dmgTaken = 0;
   R.boss = null; R.banner = null; R.dead = false; R.won = false;
   R.stats = { waves: 0, bounty: 0, crits: 0, dynamite: 0, rift: false };
-  const W = R.world;
-  R.p = {
-    x: R.map.start.x, y: R.map.start.y, r: 8, vx: 0, vy: 0, hp: 100, maxHp: 100, speed: 118,
-    aim: -Math.PI / 2, dir: 0, walk: 0, moving: false,
-    weapons: { revolver: true }, cur: 'revolver', ammo: {}, reloadT: 0, fireT: 0, fanQ: 0, fanT: 0,
-    dashT: 0, dashCd: 0, dvx: 0, dvy: 0, inv: 0, hurtFlash: 0,
-    dynamite: 2, focus: 60, focusing: false, money: 30,
-    up: { hollow: 0, cylinder: 0, quick: 0, duster: 0, boots: 0, lucky: 0, deadeye: 0 },
-  };
-  for (const k of SD.WEAPON_ORDER) R.p.ammo[k] = R.magSize(k);
+  R.players = [];
+  for (let i = 0; i < R.np; i++) R.players.push(R.makePlayer(i));
+  R.p = R.players[0];                       // the active player: whoever is acting, or being shot at, right now
+  for (const q of R.players) for (const k of SD.WEAPON_ORDER) q.ammo[k] = R.magSize(k);
   R.nextWave();
 };
+/* how a posse of two is balanced: more of them, a little tougher, hitting harder, bosses much tougher;
+   bounty is thinner, and a round at the saloon costs more since it outfits both of you */
+SD.POSSE = { count: 1.8, cap: 1.5, hp: 1.2, boss: 1.9, price: 1.6, bounty: 0.8, dmg: 1.15 };
+SD.Run.REVIVE = 2.5;                        // seconds standing over a downed partner to get them up
+SD.Run.LEASH = { x: 540, y: 270 };          // how far apart the posse can get and both stay on one screen
 
 SD.Run.prototype = {
   emit(ev, a, b, c) { SD.bus.emit(ev, a, b, c); },
+  // a second gunslinger shares the purse, the guns on the rack and the upgrades; health, ammo,
+  // dynamite and focus are their own
+  makePlayer(i) {
+    const R = this, P1 = R.players[0];
+    const q = {
+      idx: i, x: R.map.start.x + (i ? 26 : 0), y: R.map.start.y + (i ? 6 : 0), r: 8, vx: 0, vy: 0, hp: 100, maxHp: 100, speed: 118,
+      aim: -Math.PI / 2, dir: 0, walk: 0, moving: false,
+      weapons: i ? P1.weapons : { revolver: true }, cur: 'revolver', ammo: {}, reloadT: 0, fireT: 0, fanQ: 0, fanT: 0,
+      dashT: 0, dashCd: 0, dvx: 0, dvy: 0, inv: 0, hurtFlash: 0,
+      dynamite: 2, focus: 60, focusing: false, money: 30, down: false, reviveT: 0,
+      up: i ? P1.up : { hollow: 0, cylinder: 0, quick: 0, duster: 0, boots: 0, lucky: 0, deadeye: 0 },
+    };
+    if (i) { delete q.money; Object.defineProperty(q, 'money', { get: () => P1.money, set: v => { P1.money = v; }, enumerable: true }); }
+    return q;
+  },
+  living() { return this.players.filter(q => !q.down); },
+  // somewhere for an outlaw to appear, out of sight of every gunslinger still standing
+  spawnPoint(rift) { const L = this.living(), a = L[0] || this.players[0]; return this.world.spawnPoint(SD.rng, a.x, a.y, rift, L.slice(1)); },
+  // what an outlaw pays: a posse splits a thinner bounty
+  bountyOf(e) { return this.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty; },
+  lead() { return this.players.find(q => !q.down) || this.players[0]; },
+  anyFocus() { return this.players.some(q => q.focusing); },
+  // the gunslinger an enemy is after: the nearest one standing, with a little stickiness so it does not dither
+  targetFor(e) {
+    const R = this; if (R.np === 1) return R.players[0];
+    let near = null, nd = 1e18;
+    for (const q of R.players) { if (q.down) continue; const d = SD.dist2(e.x, e.y, q.x, q.y); if (d < nd) { nd = d; near = q; } }
+    if (!near) return R.players[0];
+    const cur = e.tgt != null ? R.players[e.tgt] : null;
+    if (cur && !cur.down && cur !== near && Math.sqrt(SD.dist2(e.x, e.y, cur.x, cur.y)) < Math.sqrt(nd) + 40) return cur;
+    e.tgt = near.idx; return near;
+  },
   magSize(k) { return SD.WEAPONS[k].mag + (k === 'revolver' || k === 'winchester' || k === 'arc' ? this.p.up.cylinder * 2 : (k === 'coach' ? 0 : this.p.up.cylinder)); },
   isRift() { return this.world.rift.on; },     // has midnight torn the map open yet
   has2089() { return this.map.era === '2089' || this.isRift(); },   // is 2089 tech in play (neon, rift guns)
@@ -46,7 +78,7 @@ SD.Run.prototype = {
     R.waveDef = R.mode !== 'endless' || R.wave <= waves.length ? waves[R.wave - 1] : SD.endlessWave(R.wave, R.map);
     const d = R.waveDef;
     R.queue = [];
-    for (const [k, n] of Object.entries(d.mix)) for (let i = 0; i < n; i++) R.queue.push(k);
+    for (const [k, n] of Object.entries(d.mix)) for (let i = 0; i < (R.np > 1 ? Math.round(n * SD.POSSE.count) : n); i++) R.queue.push(k);
     for (let i = R.queue.length - 1; i > 0; i--) { const j = Math.floor(SD.rng() * (i + 1)); [R.queue[i], R.queue[j]] = [R.queue[j], R.queue[i]]; }
     // turrets come early so the field changes shape at the start of a rift wave
     R.queue.sort((a, b) => (a === 'turret' ? -1 : 0) - (b === 'turret' ? -1 : 0));
@@ -60,22 +92,25 @@ SD.Run.prototype = {
     this.emit('phase', ph, this);
   },
   waveScale() { return (this.waveDef && this.waveDef.scale) || 1; },
+  waveCap() { const c = this.waveDef.cap; return this.np > 1 ? Math.round(c * SD.POSSE.cap) : c; },
 
   /* ===================================================================== step */
-  step(inp) {
+  step(inp, inp2) {
     const R = this, dt0 = SD.DT;
     R.phaseT += dt0;
     if (R.hitstop > 0) { R.hitstop -= dt0; R.updateCosmetic(dt0 * 0.2); return; }
-    // focus slows the world; the player is slowed a little less
-    const p = R.p;
-    if (R.phase === 'wave' || R.phase === 'boss') {
-      const want = inp.focus && p.focus > 1 && !R.dead;
-      if (want !== p.focusing) { p.focusing = want; R.emit(want ? 'focusOn' : 'focusOff'); }
-      if (p.focusing) p.focus = Math.max(0, p.focus - dt0 * (30 - p.up.deadeye * 6));
-    } else if (p.focusing) { p.focusing = false; R.emit('focusOff'); }
-    const target = R.dead ? 0.25 : p.focusing ? 0.35 : 1;
+    const inps = [inp, inp2 || SD.blankInput()];
+    // focus slows the world; whoever is focusing is slowed a little less. Either of the posse can call it.
+    const was = R.anyFocus(), fight = R.phase === 'wave' || R.phase === 'boss';
+    for (const q of R.players) {
+      q.focusing = fight && !!inps[q.idx].focus && q.focus > 1 && !q.down && !R.dead;
+      if (q.focusing) q.focus = Math.max(0, q.focus - dt0 * (30 - q.up.deadeye * 6));
+    }
+    const focus = R.anyFocus();
+    if (focus !== was) R.emit(focus ? 'focusOn' : 'focusOff');
+    const target = R.dead ? 0.25 : focus ? 0.35 : 1;
     R.timeScale = SD.approach(R.timeScale, target, dt0 * 4);
-    const dt = dt0 * R.timeScale, pdt = dt0 * (p.focusing ? 0.75 : R.timeScale);
+    const dt = dt0 * R.timeScale;
     R.t += dt;
 
     switch (R.phase) {
@@ -88,19 +123,48 @@ SD.Run.prototype = {
       case 'victory': case 'dead': break;
     }
     if (R.phase !== 'shop') {
-      if (!R.dead) R.updatePlayer(inp, pdt);
+      if (!R.dead) for (const q of R.players) { if (q.down) continue; R.p = q; R.updatePlayer(inps[q.idx], dt0 * (q.focusing ? 0.75 : R.timeScale)); }
+      if (R.np > 1) { R.leash(); if (!R.dead) R.updateRevive(dt); }
+      R.p = R.lead();
       R.updateEnemies(dt);
       R.updateBullets(dt);
       R.updateBombs(dt);
       R.updatePickups(dt);
       R.world.updateRift(dt0, (ev, x) => R.emit(ev, x));
-      if (R.world.nav.dirty || ((R.t * 5) | 0) !== R._navTick) { R._navTick = (R.t * 5) | 0; R.world.nav.update(p.x, p.y); }
+      const p = R.p;
+      if (R.world.nav.dirty || ((R.t * 5) | 0) !== R._navTick) { R._navTick = (R.t * 5) | 0; R.world.nav.update(p.x, p.y, R.np > 1 ? R.living().filter(q => q !== p) : null); }
     }
     R.updateCosmetic(dt);
     if (R.comboT > 0) { R.comboT -= dt; if (R.comboT <= 0) R.combo = 0; }
     if (R.dead && R.phase !== 'dead' && R.phaseT > 0) R.setPhase('dead');
   },
 
+  // the camera holds both of the posse, so neither can wander more than a screen from the other
+  leash() {
+    const R = this, [a, b] = R.players, L = SD.Run.LEASH;
+    for (const ax of ['x', 'y']) {
+      const d = b[ax] - a[ax], over = Math.abs(d) - L[ax];
+      if (over <= 0) continue;
+      const s = Math.sign(d), ka = a.down ? 0 : b.down ? 1 : 0.5;
+      a[ax] += s * over * ka; b[ax] -= s * over * (1 - ka);
+    }
+    R.world.pushOut(a); R.world.pushOut(b);
+  },
+  // down but not out: stand over your partner and they get back up
+  updateRevive(dt) {
+    const R = this;
+    for (const q of R.players) {
+      if (!q.down) continue;
+      const helper = R.players.find(o => !o.down && SD.dist(o.x, o.y, q.x, q.y) < 30);
+      if (helper) { q.reviveT += dt; if (((q.reviveT * 4) | 0) !== (((q.reviveT - dt) * 4) | 0)) R.emit('reviving', q, helper); }
+      else q.reviveT = Math.max(0, q.reviveT - dt * 0.5);
+      if (q.reviveT >= SD.Run.REVIVE) R.getUp(q, Math.round(q.maxHp * 0.4));
+    }
+  },
+  getUp(q, hp) {
+    q.down = false; q.reviveT = 0; q.hp = Math.max(q.hp, hp); q.inv = 1.5; q.hurtFlash = 0; q.vx = q.vy = 0;
+    this.emit('revive', q);
+  },
   updateRiftPhase(dt) {
     const R = this, t = R.phaseT;
     if (!R._bells) R._bells = 0;
@@ -113,9 +177,9 @@ SD.Run.prototype = {
     const R = this, d = R.waveDef;
     const alive = R.enemies.filter(e => !e.dead && !e.boss).length;
     R.spawnT -= dt;
-    if (R.queue.length && R.spawnT <= 0 && alive < d.cap) {
+    if (R.queue.length && R.spawnT <= 0 && alive < R.waveCap()) {
       const kind = R.queue.shift();
-      let sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, R.isRift());
+      let sp = R.spawnPoint(R.isRift());
       if (SD.ENEMIES[kind].static) { // a turret bolted to the map edge is a turret nobody can find: set it further in
         const W = R.world, a = SD.ang(sp.x, sp.y, W.w / 2, W.h / 2), q = { x: sp.x + Math.cos(a) * 120, y: sp.y + Math.sin(a) * 120, r: 10 };
         W.pushOut(q); if (W.reachable(q.x, q.y)) sp = q;
@@ -133,6 +197,7 @@ SD.Run.prototype = {
     R.stats.waves = R.wave;
     R.emit('waveClear', R.wave);
     R.setPhase('clear');
+    for (const q of R.players) if (q.down) R.getUp(q, 30);   // after the phase changes, so the clear banner is the one that shows
   },
   leaveShop() { this.nextWave(); },
 
@@ -182,7 +247,7 @@ SD.Run.prototype = {
     if (inp.dyn && p.dynamite > 0) {
       p.dynamite--; R.stats.dynamite++;
       const dist = inp.aimScreen ? Math.min(220, SD.dist(p.x, p.y, inp.aimScreen.x + SD.R.cam.x, inp.aimScreen.y + SD.R.cam.y)) : 170;
-      R.throwBomb(p.x, p.y, p.aim, dist, 'p');
+      R.throwBomb(p.x, p.y, p.aim, dist, 'p', { pi: p.idx });
     }
   },
   switchTo(k) { const p = this.p; if (!k || k === p.cur || !p.weapons[k]) return; p.cur = k; p.reloadT = 0; p.fireT = 0.18; p.fanQ = 0; this.emit('swap', k); },
@@ -199,7 +264,7 @@ SD.Run.prototype = {
       const a = ang + SD.rng.range(-w.spread, w.spread) * (w.pellets > 1 ? 1 : (p.moving ? 1.6 : 1));
       const sp = w.speed * (w.pellets > 1 ? SD.rng.range(0.85, 1.1) : 1);
       const crit = SD.rng() < 0.05 + p.up.lucky * 0.1;
-      R.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: w.life, owner: 'p',
+      R.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: w.life, owner: 'p', pi: p.idx,
         dmg: w.dmg * (1 + p.up.hollow * 0.15) * (mult || 1) * (crit ? 2 : 1), crit, pierce: w.pierce || 0, hit: [], col: w.tracer, chain: w.chain || 0, rail: !!w.rail, knock: w.knock, wpn: p.cur });
     }
     if (w.rail) R.beams.push({ x0: mx, y0: my, x1: mx + Math.cos(ang) * 900, y1: my + Math.sin(ang) * 900, t: 0.25, col: '#ff3ec8' });
@@ -208,13 +273,20 @@ SD.Run.prototype = {
     // casing
     if (!w.rift) R.parts.push({ x: p.x, y: p.y - 18, z: 0, vx: SD.fx.range(-40, 40) - Math.cos(ang) * 30, vy: SD.fx.range(-20, 10), vz: SD.fx.range(60, 110), t: 0.9, col: '#d9a441', w: 2, h: 1, g: 300, floor: p.y });
   },
-  hurtPlayer(dmg, fromX, fromY) {
-    const R = this, p = R.p;
-    if (p.inv > 0 || R.dead || R.phase === 'clear' || R.phase === 'victory') return false;
+  hurtPlayer(dmg, fromX, fromY, who) {
+    const R = this, p = who || R.p;
+    if (p.down || p.inv > 0 || R.dead || R.phase === 'clear' || R.phase === 'victory') return false;
+    if (R.np > 1) dmg = Math.round(dmg * SD.POSSE.dmg);
     p.hp -= dmg; R.dmgTaken += dmg; p.inv = 0.45; p.hurtFlash = 0.2;
     const a = SD.ang(fromX, fromY, p.x, p.y); p.vx += Math.cos(a) * 120; p.vy += Math.sin(a) * 120;
     R.emit('hurt', dmg, p);
-    if (p.hp <= 0) { p.hp = 0; R.dead = true; R.emit('playerDie', p); R.hitstop = 0.2; }
+    if (p.hp <= 0) {
+      const wasF = R.anyFocus();
+      p.hp = 0; p.down = true; p.reviveT = 0; p.focusing = false; p.fanQ = 0; p.dashT = 0;
+      if (wasF && !R.anyFocus()) R.emit('focusOff');
+      if (R.players.every(q => q.down)) { R.dead = true; R.emit('playerDie', p); R.hitstop = 0.2; }
+      else { R.emit('playerDown', p); R.hitstop = 0.12; }
+    }
     return true;
   },
 
@@ -224,6 +296,7 @@ SD.Run.prototype = {
     const e = { kind, d, x, y, r: d.r, hp: d.hp * s * (R.mode === 'endless' && !d.boss ? 1 + (R.wave - 1) * 0.03 : 1), maxHp: 0, vx: 0, vy: 0, kx: 0, ky: 0,
       dir: 0, walk: SD.rng() * 8, cd: SD.rng.range(0.8, 1.8) + (d.cd || 0) * 0.3, burst: 0, burstT: 0, flash: 0, dead: false, deadT: 0, spawnT: 0.6,
       tele: 0, strafe: SD.rng.chance(0.5) ? 1 : -1, strafeT: SD.rng.range(1, 3), boss: !!d.boss, phase: 1, aT: 0, warn: 0, id: R._eid = (R._eid || 0) + 1 };
+    if (R.np > 1) e.hp *= d.boss ? SD.POSSE.boss : SD.POSSE.hp;
     e.maxHp = e.hp;
     R.enemies.push(e);
     R.emit('spawn', e);
@@ -235,9 +308,10 @@ SD.Run.prototype = {
     R.boss = b; R.emit('bossSpawn', b);
   },
   updateEnemies(dt) {
-    const R = this, p = R.p, W = R.world;
+    const R = this, W = R.world;
     for (const e of R.enemies) {
       if (e.dead) { e.deadT += dt; continue; }
+      const p = R.p = R.targetFor(e);
       e.flash -= dt; e.spawnT -= dt; e.warn -= dt;
       const d = e.d, dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy), toP = Math.atan2(dy, dx);
       const los = d.fly || W.lineClear(e.x, e.y - 4, p.x, p.y - 4);
@@ -254,11 +328,12 @@ SD.Run.prototype = {
       if (Math.hypot(e.vx, e.vy) > 8) e.walk += dt * spd / 9;
       if (!d.static) e.dir = SD.dir8(e.face != null ? e.face : toP);
       // anti-stuck: anything that has not seen the player for a long while comes back in from a fresh spot
-      if (!los && !e.boss && e.spawnT <= 0) { e.lostT = (e.lostT || 0) + dt; if (e.lostT > (d.static ? 10 : 16)) { const sp = W.spawnPoint(SD.rng, p.x, p.y, R.isRift()); e.x = sp.x; e.y = sp.y; e.lostT = 0; e.spawnT = 0.6; R.emit('teleport', e, e.x, e.y); } }
+      if (!los && !e.boss && e.spawnT <= 0) { e.lostT = (e.lostT || 0) + dt; if (e.lostT > (d.static ? 10 : 16)) { const sp = R.spawnPoint(R.isRift()); e.x = sp.x; e.y = sp.y; e.lostT = 0; e.spawnT = 0.6; R.emit('teleport', e, e.x, e.y); } }
       else e.lostT = 0;
       // contact damage
-      if (dist < e.r + p.r + 2 && d.ai !== 'rusher' && !d.fly && e.spawnT <= 0) R.hurtPlayer(6, e.x, e.y);
+      if (d.ai !== 'rusher' && !d.fly && e.spawnT <= 0) for (const q of R.players) if (!q.down && SD.dist(e.x, e.y, q.x, q.y) < e.r + q.r + 2) R.hurtPlayer(6, e.x, e.y, q);
     }
+    R.p = R.lead();
     R.enemies = R.enemies.filter(e => !e.dead || e.deadT < 1.2);
   },
   enemyShoot(e, ang, o) {
@@ -288,8 +363,8 @@ SD.Run.prototype = {
     R.score += Math.round(e.d.score * mult);
     p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4));
     // bounty: coins that fly out and get pulled to you
-    let v = e.d.bounty; const n = Math.min(8, Math.ceil(v / 4));
-    for (let i = 0; i < n; i++) { const c = Math.ceil(v / (n - i)); v -= c; R.pickups.push({ kind: 'coin', v: c, x: e.x, y: e.y, vx: SD.fx.range(-70, 70), vy: SD.fx.range(-70, 70), t: 0, life: 14 }); }
+    let v = R.bountyOf(e); const n = Math.min(8, Math.ceil(v / 4));
+    for (let i = 0; i < n; i++) { const c = Math.ceil(v / (n - i)); v -= c; R.pickups.push({ kind: 'coin', v: c, x: e.x, y: e.y, vx: SD.rng.range(-70, 70), vy: SD.rng.range(-70, 70), t: 0, life: 14 }); } // sim rng: coins are money, so their scatter must replay
     if (SD.rng() < (e.boss ? 1 : 0.07)) R.pickups.push({ kind: 'health', v: e.boss ? 60 : 20, x: e.x, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (SD.rng() < 0.05) R.pickups.push({ kind: 'dynamite', v: 1, x: e.x + 6, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (e.d.fly) R.explode(e.x, e.y, e.boss ? 140 : 38, e.boss ? 0 : 18, 'e', true);
@@ -300,9 +375,10 @@ SD.Run.prototype = {
 
   /* ===================================================================== bullets */
   updateBullets(dt) {
-    const R = this, W = R.world, p = R.p;
+    const R = this, W = R.world;
     for (const b of R.bullets) {
       if (b.dead) continue;
+      if (b.owner === 'p') R.p = R.players[b.pi] || R.players[0];   // credit (focus from crits and kills) goes to whoever fired
       b.life -= dt; if (b.life <= 0) { b.dead = true; continue; }
       const steps = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vy) * dt / 7));
       for (let s = 0; s < steps && !b.dead; s++) {
@@ -327,12 +403,13 @@ SD.Run.prototype = {
           }
           // shooting your own dynamite in the air sets it off
           for (const bomb of R.bombs) if (!bomb.dead && bomb.owner === 'e' && SD.dist2(b.x, b.y, bomb.x, bomb.y) < 100) { bomb.fuse = 0; b.dead = true; }
-        } else if (SD.dist2(b.x, b.y, p.x, p.y) < (p.r + 3) * (p.r + 3)) {
-          if (R.hurtPlayer(b.dmg, b.x - b.vx, b.y - b.vy)) b.dead = true;
+        } else {
+          for (const q of R.players) if (!q.down && SD.dist2(b.x, b.y, q.x, q.y) < (q.r + 3) * (q.r + 3)) { if (R.hurtPlayer(b.dmg, b.x - b.vx, b.y - b.vy, q)) { b.dead = true; break; } }
         }
         if (b.x < -20 || b.y < -20 || b.x > W.w + 20 || b.y > W.h + 20) b.dead = true;
       }
     }
+    R.p = R.lead();
     R.bullets = R.bullets.filter(b => !b.dead);
   },
   /* a raised shield stops bullets that come from in front of it; rail rounds and blasts get through */
@@ -376,7 +453,7 @@ SD.Run.prototype = {
     o = o || {};
     const R = this, T = o.time || 0.75;
     R.bombs.push({ x, y, z: 14, vx: Math.cos(ang) * dist / T, vy: Math.sin(ang) * dist / T, vz: 150, fuse: o.fuse || SD.DYNAMITE.fuse, owner, t: 0, spin: 0,
-      dmg: o.dmg || (owner === 'p' ? SD.DYNAMITE.dmg : 32), radius: o.radius || (owner === 'p' ? SD.DYNAMITE.radius : 62) });
+      dmg: o.dmg || (owner === 'p' ? SD.DYNAMITE.dmg : 32), radius: o.radius || (owner === 'p' ? SD.DYNAMITE.radius : 62), pi: o.pi || 0 });
     R.emit('throw', owner);
   },
   updateBombs(dt) {
@@ -389,12 +466,12 @@ SD.Run.prototype = {
       const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
       const h = R.world.hitProp(b.x, b.y, nx, ny);
       if (h && b.z < 18) { b.vx *= -0.4; b.vy *= -0.4; } else { b.x = nx; b.y = ny; }
-      if (b.fuse <= 0) { b.dead = true; R.explode(b.x, b.y, b.radius, b.dmg, b.owner); }
+      if (b.fuse <= 0) { b.dead = true; if (b.owner === 'p') R.p = R.players[b.pi] || R.p; R.explode(b.x, b.y, b.radius, b.dmg, b.owner); R.p = R.lead(); }
     }
     R.bombs = R.bombs.filter(b => !b.dead);
   },
   explode(x, y, radius, dmg, owner, small) {
-    const R = this, p = R.p;
+    const R = this;
     R.emit('explode', x, y, radius, small);
     R.decals.push({ x, y, r: radius * 0.45, t: 30 });
     if (R.decals.length > 40) R.decals.shift();
@@ -410,8 +487,10 @@ SD.Run.prototype = {
       const d = SD.dist(x, y, e.x, e.y);
       if (d < radius + e.r) R.damageEnemy(e, dmg * (owner === 'e' ? 0.5 : 1) * (1 - 0.5 * d / (radius + e.r)), { knock: SD.DYNAMITE.knock }, SD.ang(x, y, e.x, e.y));
     }
-    const dp = SD.dist(x, y, p.x, p.y);
-    if (dp < radius + p.r) R.hurtPlayer(Math.round((owner === 'p' ? 26 : owner === 'world' ? 38 : dmg) * (1 - 0.5 * dp / (radius + p.r))), x, y);
+    for (const p of R.players) {
+      const dp = SD.dist(x, y, p.x, p.y);
+      if (dp < radius + p.r) R.hurtPlayer(Math.round((owner === 'p' ? 26 : owner === 'world' ? 38 : dmg) * (1 - 0.5 * dp / (radius + p.r))), x, y, p);
+    }
     for (const pr of R.world.props) {
       if (pr.dead || !pr.def.hp) continue;
       if (SD.dist(x, y, pr.x, pr.y) < radius + 16) { pr.hp -= dmg; pr.flash = 0.1; if (pr.hp <= 0) R.breakProp(pr); }
@@ -421,11 +500,12 @@ SD.Run.prototype = {
 
   /* ===================================================================== pickups */
   updatePickups(dt) {
-    const R = this, p = R.p;
+    const R = this;
     for (const k of R.pickups) {
       k.t += dt; k.life -= dt;
       k.vx *= Math.pow(0.03, dt); k.vy *= Math.pow(0.03, dt);
-      const d = SD.dist(k.x, k.y, p.x, p.y);
+      let p = R.lead(), d = SD.dist(k.x, k.y, p.x, p.y);
+      for (const q of R.players) { if (q.down || q === p) continue; const dq = SD.dist(k.x, k.y, q.x, q.y); if (dq < d) { p = q; d = dq; } }
       const pull = k.kind === 'coin' ? 90 : 34;
       if (k.t > 0.35 && d < pull && !R.dead) { const a = SD.ang(k.x, k.y, p.x, p.y), s = 260 + (pull - d) * 4; k.vx = Math.cos(a) * s; k.vy = Math.sin(a) * s; }
       k.x += k.vx * dt; k.y += k.vy * dt;
@@ -467,7 +547,7 @@ SD.Run.prototype = {
   /* ===================================================================== shop */
   // in endless the upgrades go twice as deep, so late-night bounty still has somewhere to go
   maxOf(item) { return this.mode === 'endless' && !item.weapon && item.max < 50 ? item.max * 2 : item.max; },
-  shopPrice(item) { const n = this.owned(item.id); return Math.round(item.cost * (item.max > 1 && item.max < 50 ? 1 + n * 0.5 : 1)); },
+  shopPrice(item) { const n = this.owned(item.id); return Math.round(item.cost * (item.max > 1 && item.max < 50 ? 1 + n * 0.5 : 1) * (this.np > 1 ? SD.POSSE.price : 1)); },
   owned(id) {
     const p = this.p;
     if (SD.WEAPONS[id]) return p.weapons[id] ? 1 : 0;
@@ -477,8 +557,8 @@ SD.Run.prototype = {
   canBuy(item) {
     if (item.rift && !this.has2089()) return 'AFTER MIDNIGHT';
     if (this.owned(item.id) >= this.maxOf(item)) return 'SOLD OUT';
-    if (item.id === 'whiskey' && this.p.hp >= this.p.maxHp) return 'FULL HEALTH';
-    if (item.id === 'dynamite' && this.p.dynamite >= 9) return 'FULL';
+    if (item.id === 'whiskey' && this.players.every(q => q.hp >= q.maxHp)) return 'FULL HEALTH';
+    if (item.id === 'dynamite' && this.players.every(q => q.dynamite >= 9)) return 'FULL';
     if (this.p.money < this.shopPrice(item)) return 'NOT ENOUGH';
     return null;
   },
@@ -486,13 +566,15 @@ SD.Run.prototype = {
     const R = this, p = R.p, why = R.canBuy(item);
     if (why) { R.emit('deny', why); return false; }
     p.money -= R.shopPrice(item);
+    // one purse, one round for the whole posse: what you buy, everyone gets
+    const all = R.players;
     switch (item.id) {
-      case 'whiskey': p.hp = Math.min(p.maxHp, p.hp + 45); break;
-      case 'dynamite': p.dynamite = Math.min(9, p.dynamite + 2); break;
-      case 'duster': p.up.duster++; p.maxHp += 25; p.hp = p.maxHp; break;
-      case 'cylinder': p.up.cylinder++; for (const k of SD.WEAPON_ORDER) p.ammo[k] = R.magSize(k); break;
+      case 'whiskey': for (const q of all) q.hp = Math.min(q.maxHp, q.hp + 45); break;
+      case 'dynamite': for (const q of all) q.dynamite = Math.min(9, q.dynamite + 2); break;
+      case 'duster': p.up.duster++; for (const q of all) { q.maxHp += 25; q.hp = q.maxHp; } break;
+      case 'cylinder': p.up.cylinder++; for (const q of all) for (const k of SD.WEAPON_ORDER) q.ammo[k] = R.magSize(k); break;
       default:
-        if (SD.WEAPONS[item.id]) { p.weapons[item.id] = true; p.ammo[item.id] = R.magSize(item.id); R.switchTo(item.id); }
+        if (SD.WEAPONS[item.id]) { p.weapons[item.id] = true; for (const q of all) { q.ammo[item.id] = R.magSize(item.id); R.p = q; R.switchTo(item.id); } R.p = R.lead(); }
         else if (item.id in p.up) p.up[item.id]++;
     }
     R.emit('buy', item);
@@ -572,7 +654,7 @@ SD.AI = {
   reynolds(R, e, dt, c) {
     const d = e.d, f = e.hp / e.maxHp;
     const ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
-    if (ph !== e.phase) { e.phase = ph; R.emit('bossPhase', e, ph); if (ph === 2) for (let i = 0; i < 3; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy(i ? 'outlaw' : 'bomber', sp.x, sp.y); R.waveTotal++; } if (ph === 3) for (let i = 0; i < 4; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy('rustler', sp.x, sp.y); R.waveTotal++; } }
+    if (ph !== e.phase) { e.phase = ph; R.emit('bossPhase', e, ph); if (ph === 2) for (let i = 0; i < 3; i++) { const sp = R.spawnPoint(); R.spawnEnemy(i ? 'outlaw' : 'bomber', sp.x, sp.y); R.waveTotal++; } if (ph === 3) for (let i = 0; i < 4; i++) { const sp = R.spawnPoint(); R.spawnEnemy('rustler', sp.x, sp.y); R.waveTotal++; } }
     e.cd -= dt; e.aT -= dt;
     if (e.charge > 0) { e.charge -= dt; if (c.dist < 22) R.hurtPlayer(18, e.x, e.y); return [Math.cos(e.chargeA), Math.sin(e.chargeA), 300]; }
     if (e.burst > 0) { e.burstT -= dt; if (e.burstT <= 0) { e.burst--; e.burstT = 0.07; R.enemyShoot(e, c.toP + (e.burst - 3) * 0.12, { speed: d.bspeed }); R.emit('enemyShot', e); } return [0, 0]; }
@@ -624,7 +706,7 @@ SD.AI = {
     if (ph !== e.phase) {
       e.phase = ph; R.emit('bossPhase', e, ph);
       const n = ph === 2 ? 2 : 3;
-      for (let i = 0; i < n; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y); R.spawnEnemy(ph === 2 ? 'glitch' : 'enforcer', sp.x, sp.y); R.waveTotal++; }
+      for (let i = 0; i < n; i++) { const sp = R.spawnPoint(); R.spawnEnemy(ph === 2 ? 'glitch' : 'enforcer', sp.x, sp.y); R.waveTotal++; }
     }
     SD.AI._shield(R, e, dt, c);
     e.cd -= dt;
@@ -636,8 +718,10 @@ SD.AI = {
       S.a = a;
       const x1 = e.x + Math.cos(a) * 560, y1 = e.y - 34 + Math.sin(a) * 560;
       R.beams.push({ x0: e.x, y0: e.y - 34, x1, y1, t: 0.05, col: '#3ff0ff', fat: true });
-      const px = R.p.x - e.x, py = R.p.y - e.y, along = px * Math.cos(a) + py * Math.sin(a), off = Math.abs(-px * Math.sin(a) + py * Math.cos(a));
-      if (along > 0 && along < 560 && off < 12 && R.world.lineClear(e.x, e.y - 4, R.p.x, R.p.y - 4)) R.hurtPlayer(16, e.x, e.y);
+      for (const q of R.living()) {
+        const px = q.x - e.x, py = q.y - e.y, along = px * Math.cos(a) + py * Math.sin(a), off = Math.abs(-px * Math.sin(a) + py * Math.cos(a));
+        if (along > 0 && along < 560 && off < 12 && R.world.lineClear(e.x, e.y - 4, q.x, q.y - 4)) R.hurtPlayer(16, e.x, e.y, q);
+      }
       if (k >= 1) { e.sweep = null; e.cd = 1.6 - ph * 0.2; }
       e.shieldUp = false;
       return [0, 0];
@@ -662,7 +746,7 @@ SD.AI = {
   // Reynolds, come through the rift after you: his old tricks, plus he blinks
   revenant(R, e, dt, c) {
     const f = e.hp / e.maxHp, ph = f > 0.66 ? 1 : f > 0.33 ? 2 : 3;
-    if (ph !== e.phase && ph === 3) for (let i = 0; i < 2; i++) { const sp = R.world.spawnPoint(SD.rng, R.p.x, R.p.y, true); R.spawnEnemy('sniper', sp.x, sp.y); R.waveTotal++; }
+    if (ph !== e.phase && ph === 3) for (let i = 0; i < 2; i++) { const sp = R.spawnPoint(true); R.spawnEnemy('sniper', sp.x, sp.y); R.waveTotal++; }
     e.blink = (e.blink == null ? 3.5 : e.blink) - dt;
     if (e.blink <= 0 && !(e.charge > 0) && !(e.burst > 0)) {
       e.blink = SD.rng.range(3.4, 5.2) - ph * 0.5;
@@ -693,8 +777,10 @@ SD.AI = {
       if (e.lance <= 0.25 && !e.lanceFired) {
         e.lanceFired = true; R.beams.push({ x0: e.x, y0: e.y - 30, x1: e.x + Math.cos(e.lanceA) * 1000, y1: e.y - 30 + Math.sin(e.lanceA) * 1000, t: 0.25, col: '#ff3ec8', fat: true });
         // damage anything on the line
-        const px = R.p.x - e.x, py = R.p.y - e.y, along = px * Math.cos(e.lanceA) + py * Math.sin(e.lanceA), off = Math.abs(-px * Math.sin(e.lanceA) + py * Math.cos(e.lanceA));
-        if (along > 0 && off < 14) R.hurtPlayer(28, e.x, e.y);
+        for (const q of R.living()) {
+          const px = q.x - e.x, py = q.y - e.y, along = px * Math.cos(e.lanceA) + py * Math.sin(e.lanceA), off = Math.abs(-px * Math.sin(e.lanceA) + py * Math.cos(e.lanceA));
+          if (along > 0 && off < 14) R.hurtPlayer(28, e.x, e.y, q);
+        }
         R.emit('lance', e);
       }
       return [0, 0];

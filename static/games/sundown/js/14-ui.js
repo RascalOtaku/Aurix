@@ -6,7 +6,7 @@ SD.UI = {
   screen: 'title', sel: 0, hits: [], prevDown: false, shopSel: 0, shopMsg: null, quip: 0, endSel: 0, pauseSel: 0, big: {},
 
   /* ------------------------------------------------------------------ shared */
-  openTitle() { this.screen = 'title'; this.sel = 1; }, // row 0 picks the map; Enter on arrival still starts the story
+  openTitle() { this.screen = 'title'; this.sel = 2; }, // rows 0 and 1 pick the map and the posse; Enter on arrival still starts the story
   onStart() { this.shopSel = 0; this.pauseSel = 0; },
   openPause() { this.prevDown = SD.input.mouse.down; this.pauseSel = 0; },
   openShop(G) { this.prevDown = SD.input.mouse.down; this.shopSel = 0; this.shopMsg = null; this.quip = (G.run.wave * 7 + 3) % this.QUIPS.length; },
@@ -61,9 +61,11 @@ SD.UI = {
 
   /* ------------------------------------------------------------------ title, controls, credits */
   titleItems() {
-    const d = SD.dailySeed(), m = SD.map(SD.Game.mapId), best = k => SD.store.get(k, 0), bk = mode => SD.bestKey(m.id, mode, d.key);
+    const d = SD.dailySeed(), m = SD.map(SD.Game.mapId), n = SD.Game.players, best = k => SD.store.get(k, 0), bk = mode => SD.bestKey(m.id, mode, d.key, n);
+    const pads = SD.input.pads().length;
     return [
       { label: '<  ' + m.act + ': ' + m.name + ', ' + m.year + '  >', act: 'map', right: SD.store.get(SD.beatKey(m.id), false) ? 'DAWN' : '', rightColor: 'g' },
+      { label: '<  ' + (n === 2 ? 'POSSE OF TWO' : 'RIDING ALONE') + '  >', act: 'players', right: n === 2 ? (pads ? (pads > 1 ? '2 PADS' : 'P2 ON PAD') : 'PLUG IN A PAD') : '', rightColor: n === 2 && !pads ? 'r' : 'c' },
       { label: 'STORY: SURVIVE TO DAWN', act: 'story', right: best(bk('story')) ? 'BEST ' + best(bk('story')) : '' },
       { label: 'ENDLESS NIGHT', act: 'endless', right: best(bk('endless')) ? 'BEST ' + best(bk('endless')) : '' },
       { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
@@ -80,6 +82,7 @@ SD.UI = {
     const items = this.titleItems();
     this.sel = this.nav(inp, items.length, this.sel);
     if (this.sel === 0 && (inp.left || inp.right)) { SD.audio.unlock(); this.pickMap(G, inp.left ? -1 : 1); }
+    if (this.sel === 1 && (inp.left || inp.right)) { SD.audio.unlock(); G.setPlayers(3 - G.players); SD.audio.play('select'); }
     const pt = this.pointer(inp);
     if (pt.hover >= 0) this.sel = this.hits[pt.hover].i;
     let go = -1;
@@ -90,6 +93,7 @@ SD.UI = {
       const a = items[go].act; SD.audio.play('select');
       if (a === 'controls' || a === 'credits') { this.screen = a; return; }
       if (a === 'map') { this.pickMap(G, 1); return; }
+      if (a === 'players') { G.setPlayers(3 - G.players); return; }
       G.start(a);
     }
     if (SD.audio.on && !SD.audio.song) SD.audio.music('title');
@@ -111,16 +115,16 @@ SD.UI = {
     this.bigText('SUNDOWN', SD.W / 2, 56, 'o', 3, 'center');
     const m = SD.map(G.mapId);
     R.text(m.blurb, SD.W / 2, 122, { align: 'center', color: m.era === '2089' ? 'c' : 'd' });
-    R.panel(SD.W / 2 - 150, 140, 300, 112, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
-    this.list(this.titleItems(), this.sel, SD.W / 2 - 132, 148, { w: 276, lh: 17 });
-    const tip = SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
-    R.text(tip, SD.W / 2, 262, { align: 'center', color: 'd' });
+    R.panel(SD.W / 2 - 150, 138, 300, 128, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
+    this.list(this.titleItems(), this.sel, SD.W / 2 - 132, 146, { w: 276, lh: 17 });
+    const tip = G.players === 2 && this.sel <= 1 ? 'P1: KEYBOARD AND MOUSE (OR THE FIRST PAD)   P2: A CONTROLLER' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
+    R.text(tip, SD.W / 2, 274, { align: 'center', color: G.players === 2 && this.sel <= 1 ? 'c' : 'd' });
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
     R.text(how, SD.W / 2, SD.H - 18, { align: 'center', color: 'd' });
     R.text('v' + SD.VERSION, SD.W - 6, SD.H - 18, { align: 'right', color: 'd' });
     const dawns = SD.MAP_ORDER.filter(id => SD.store.get(SD.beatKey(id), false)).length;
     if (dawns) R.text('DAWN REACHED ' + dawns + '/' + SD.MAP_ORDER.length, 6, SD.H - 18, { color: 'g' });
-    if (((t * 2) | 0) % 2 && !SD.audio.on) R.text('PRESS ANY KEY FOR SOUND', SD.W / 2, 278, { align: 'center', color: 'y' });
+    if (((t * 2) | 0) % 2 && !SD.audio.on) R.text('PRESS ANY KEY FOR SOUND', SD.W / 2, 290, { align: 'center', color: 'y' });
   },
   drawControls() {
     const R = SD.R;
@@ -134,6 +138,7 @@ SD.UI = {
     rows.forEach((r, i) => { const y = 88 + i * 17; R.text(r[0], 90, y); R.text(r[1], 330, y, { color: 'd' }); R.text(r[2], 490, y, { color: 'd' }); });
     R.text('TOUCH: LEFT THUMB MOVES, RIGHT THUMB AIMS AND FIRES. BUTTONS ON THE RIGHT.', SD.W / 2, 268, { align: 'center', color: 'd' });
     R.text('PLAYSTATION AND XBOX PADS BOTH WORK. PLUG ONE IN AND PRESS A BUTTON.', SD.W / 2, 282, { align: 'center', color: 'd' });
+    R.text('POSSE OF TWO: P2 PLAYS ON A PAD. STAND OVER A DOWNED PARTNER TO GET THEM UP.', SD.W / 2, 254, { align: 'center', color: 'c' });
     R.text('BACK', SD.W / 2, SD.H - 18, { align: 'center', color: 'y' }); this.hitbox(0, 0, SD.W, SD.H, 0);
   },
   drawCredits() {
@@ -244,7 +249,8 @@ SD.UI = {
     const X = 334, Y = 10, Wd = 298;
     R.panel(X, Y, Wd, SD.H - 20, { corner: '#ffd166', alpha: 0.9 });
     R.text(SD.fmtMoney(p.money), X + 10, Y + 8, { scale: 2, color: 'y' });
-    R.text('HP ' + Math.ceil(p.hp) + '/' + p.maxHp + '   TNT ' + p.dynamite, X + Wd - 10, Y + 8, { align: 'right', color: 'w' });
+    const hpOf = q => Math.ceil(q.hp) + '/' + q.maxHp + ' TNT ' + q.dynamite;
+    R.text(Run.np > 1 ? 'P1 ' + hpOf(Run.players[0]) + '  P2 ' + hpOf(Run.players[1]) : 'HP ' + hpOf(p).replace(' TNT', '   TNT'), X + Wd - 10, Y + 8, { align: 'right', color: 'w' });
     R.text('NEXT: ' + SD.fmtClock((Run.map.waves[Run.wave] ? Run.map.waves[Run.wave].hour : Run.wave + 1) * 60) + '  //  WAVE ' + (Run.wave + 1), X + Wd - 10, Y + 20, { align: 'right', color: 'd' });
     const rows = this.shopRows(Run);
     rows.forEach((r, i) => {
@@ -286,7 +292,7 @@ SD.UI = {
     if (!r) return;
     this.shade(r.won ? 0.4 : 0.62);
     if (r.won) { R.rect(0, 0, SD.W, SD.H, '#ffb35a', 0.12); }
-    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text(r.mode === 'endless' ? 'THE NIGHT FINALLY ENDS' : 'YOU HELD ' + SD.map(r.map).name + ' UNTIL SUNRISE', SD.W / 2, 96, { align: 'center', color: 'w' }); }
+    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text(r.mode === 'endless' ? 'THE NIGHT FINALLY ENDS' : (r.players === 2 ? 'THE POSSE HELD ' : 'YOU HELD ') + SD.map(r.map).name + ' UNTIL SUNRISE', SD.W / 2, 96, { align: 'center', color: 'w' }); }
     else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('AT ' + SD.fmtClock(r.clock) + ', WAVE ' + r.wave + (r.mode === 'daily' ? '  //  DAILY RIDE' : ''), SD.W / 2, 96, { align: 'center', color: 'w' }); }
     R.panel(SD.W / 2 - 140, 116, 280, 132, { corner: r.won ? '#ffd166' : '#ff4d4d' });
     const st = [['SCORE', r.score + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? 'y' : 'w'], ['BEST', r.best, 'd'], ['WAVES', r.wave, 'w'], ['OUTLAWS DOWN', r.kills, 'w'],
@@ -302,28 +308,37 @@ SD.UI = {
   },
 
   /* ------------------------------------------------------------------ HUD */
-  hud(G, Run) {
-    const R = SD.R, p = Run.p, t = G.t, w = SD.WEAPONS[p.cur];
-    // health
-    R.panel(6, 6, 124, 34, { alpha: 0.6 });
-    R.text('HP', 11, 10, { color: p.hp < 30 && ((t * 4) | 0) % 2 ? 'r' : 'w' });
-    R.bar(28, 11, 96, 7, p.hp / p.maxHp, p.hp < 30 ? '#ff4d4d' : '#e8483a', '#2a1210');
-    R.rect(28, 11, Math.round(96 * p.hp / p.maxHp), 2, '#ff9a8a', 0.6);
-    R.text('FO', 11, 23, { color: p.focusing ? 'c' : 'd' });
-    R.bar(28, 25, 96, 4, p.focus / 100, '#3ff0ff', '#0e2228');
-    for (let i = 0; i < p.dynamite; i++) R.rect(28 + i * 8, 32, 6, 4, '#b8261a');
-    // ammo and gun
-    const mag = Run.magSize(p.cur), ay = SD.H - 34;
-    R.panel(6, ay, 150, 28, { alpha: 0.6 });
-    R.text(w.name, 12, ay + 5, { color: w.rift ? 'c' : 'o' });
-    if (p.reloadT > 0) { const full = w.reload * Math.pow(0.75, p.up.quick); R.bar(12, ay + 18, 138, 4, 1 - p.reloadT / full, '#ffd166', '#2a1a12'); R.text('RELOADING', 150, ay + 5, { align: 'right', color: 'd' }); }
+  // one gunslinger's health, focus and dynamite at (x, y)
+  hudHealth(G, Run, p, x, y) {
+    const R = SD.R, t = G.t, tag = Run.np > 1 ? 'P' + (p.idx + 1) : 'HP', low = p.hp < 30 && !p.down;
+    R.panel(x, y, 124, 34, { alpha: 0.6, edge: Run.np > 1 ? (p.idx ? '#3ff0ff' : '#ffd166') : undefined });
+    R.text(tag, x + 5, y + 4, { color: low && ((t * 4) | 0) % 2 ? 'r' : Run.np > 1 ? (p.idx ? 'c' : 'y') : 'w' });
+    if (p.down) { R.text(p.reviveT > 0 ? 'GETTING UP' : 'DOWN', x + 70, y + 4, { align: 'center', color: p.reviveT > 0 ? 'g' : 'r' }); R.bar(x + 22, y + 19, 96, 4, p.reviveT / SD.Run.REVIVE, '#7dff8a', '#122a14'); return; }
+    R.bar(x + 22, y + 5, 96, 7, p.hp / p.maxHp, low ? '#ff4d4d' : '#e8483a', '#2a1210');
+    R.rect(x + 22, y + 5, Math.round(96 * p.hp / p.maxHp), 2, '#ff9a8a', 0.6);
+    R.text('FO', x + 5, y + 17, { color: p.focusing ? 'c' : 'd' });
+    R.bar(x + 22, y + 19, 96, 4, p.focus / 100, '#3ff0ff', '#0e2228');
+    for (let i = 0; i < p.dynamite; i++) R.rect(x + 22 + i * 8, y + 26, 6, 4, '#b8261a');
+  },
+  // the gun in their hands and what is left in it, in a panel whose left edge is x (right-aligned when flip)
+  hudGun(Run, p, x, ay, flip) {
+    const R = SD.R, w = SD.WEAPONS[p.cur], mag = Run.magSize(p.cur);
+    R.panel(x, ay, 150, 28, { alpha: 0.6 });
+    R.text(w.name, x + 6, ay + 5, { color: w.rift ? 'c' : 'o' });
+    if (p.reloadT > 0) { const full = w.reload * Math.pow(0.75, p.up.quick); R.bar(x + 6, ay + 18, 138, 4, 1 - p.reloadT / full, '#ffd166', '#2a1a12'); R.text('RELOADING', x + 144, ay + 5, { align: 'right', color: 'd' }); }
     else {
       const pw = Math.max(2, Math.min(6, Math.floor(138 / Math.max(1, mag)) - 2));
-      for (let i = 0; i < mag; i++) R.rect(12 + i * (pw + 2), ay + 17, pw, 6, i < p.ammo[p.cur] ? (w.rift ? '#3ff0ff' : '#ffd166') : '#3a2a1a');
-      if (p.ammo[p.cur] === 0) R.text('R: RELOAD', 150, ay + 5, { align: 'right', color: 'r' });
+      for (let i = 0; i < mag; i++) R.rect(x + 6 + i * (pw + 2), ay + 17, pw, 6, i < p.ammo[p.cur] ? (w.rift ? '#3ff0ff' : '#ffd166') : '#3a2a1a');
+      if (p.ammo[p.cur] === 0) R.text(p.idx ? 'X: RELOAD' : 'R: RELOAD', x + 144, ay + 5, { align: 'right', color: 'r' });
     }
     const own = SD.WEAPON_ORDER.filter(k => p.weapons[k]);
-    if (own.length > 1) own.forEach((k, i) => R.text(String(SD.WEAPONS[k].slot), 164 + i * 10, ay + 17, { color: k === p.cur ? 'y' : 'd' }));
+    if (own.length > 1) own.forEach((k, i) => R.text(String(SD.WEAPONS[k].slot), flip ? x - 8 - (own.length - 1 - i) * 10 : x + 158 + i * 10, ay + 17, { color: k === p.cur ? 'y' : 'd', align: flip ? 'right' : 'left' }));
+  },
+  hud(G, Run) {
+    const R = SD.R, p = Run.players[0], t = G.t;
+    this.hudHealth(G, Run, p, 6, 6);
+    this.hudGun(Run, p, 6, SD.H - 34);
+    if (Run.np > 1) { const q = Run.players[1]; this.hudHealth(G, Run, q, SD.W - 130, SD.H - 74); this.hudGun(Run, q, SD.W - 156, SD.H - 34, true); }
     // clock and wave
     const clk = SD.fmtClock(Run.clock);
     R.text(clk, SD.W / 2, 6, { align: 'center', scale: 2, color: Run.map.color(Run) });
@@ -374,7 +389,7 @@ SD.UI = {
     }
     if (G.whiteout > 0) R.rect(0, 0, SD.W, SD.H, '#fff6e0', Math.min(0.85, G.whiteout));
     if (G.state === 'play' && SD.input.mode === 'kb') {
-      const m = SD.input.mouse, x = Math.round(m.x), y = Math.round(m.y), gap = 3 + Math.round(G.run.p.fireT > 0 ? 2 : 0);
+      const m = SD.input.mouse, x = Math.round(m.x), y = Math.round(m.y), gap = 3 + Math.round(G.run.players[0].fireT > 0 ? 2 : 0);
       for (const [dx, dy, w, h] of [[-gap - 4, 0, 4, 1], [gap + 1, 0, 4, 1], [0, -gap - 4, 1, 4], [0, gap + 1, 1, 4]]) { R.rect(x + dx + 1, y + dy + 1, w, h, '#000', 0.6); R.rect(x + dx, y + dy, w, h, '#fff6d8'); }
       R.rect(x, y, 1, 1, '#ff4d4d');
     }

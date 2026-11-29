@@ -119,7 +119,7 @@ SD.World.prototype = {
   lineClear(x0, y0, x1, y1) { return !this.hitProp(x0, y0, x1, y1); },
 
   /* ---------- spawns ---------- */
-  spawnPoint(rng, px, py, rift) {
+  spawnPoint(rng, px, py, rift, others) {   // others: more {x, y} to keep away from (the rest of a posse)
     const pts = this.map.spawns(this);
     let best = null;
     for (let tries = 0; tries < 24; tries++) {
@@ -128,7 +128,7 @@ SD.World.prototype = {
       this.pushOut(q);
       if (!this.reachable(q.x, q.y)) continue;       // never behind a fence or inside a prop
       best = q;
-      if (SD.dist(q.x, q.y, px, py) > 260) break;
+      if (SD.dist(q.x, q.y, px, py) > 260 && (!others || others.every(o => SD.dist(q.x, q.y, o.x, o.y) > 260))) break;
     }
     return best || { x: this.w - 30, y: (this.street.y0 + this.street.y1) / 2 };
   },
@@ -189,13 +189,14 @@ SD.Nav.prototype = {
     }
     this.dirty = false;
   },
-  update(tx, ty) {
+  update(tx, ty, more) { // more: other targets ({x, y}) to seed from, so the field leads to whichever is nearest
     if (this.dirty) this.rebuildBlocks();
-    const ci = SD.clamp(Math.floor(tx / 16), 0, this.cols - 1), cj = SD.clamp(Math.floor(ty / 16), 0, this.rows - 1);
     this.tx = tx; this.ty = ty;
     const D = this.dist, B = this.block, Q = this.q, C = this.cols, R = this.rows;
     D.fill(-1);
-    let h = 0, t = 0; const s = cj * C + ci; D[s] = 0; Q[t++] = s;
+    let h = 0, t = 0;
+    const seed = (x, y) => { const s = SD.clamp(Math.floor(y / 16), 0, R - 1) * C + SD.clamp(Math.floor(x / 16), 0, C - 1); if (D[s] < 0) { D[s] = 0; Q[t++] = s; } };
+    seed(tx, ty); if (more) for (const m of more) seed(m.x, m.y);
     while (h < t) {
       const k = Q[h++], i = k % C, j = (k / C) | 0, nd = D[k] + 1;
       if (i > 0) { const n = k - 1; if (D[n] < 0 && !B[n]) { D[n] = nd; Q[t++] = n; } }

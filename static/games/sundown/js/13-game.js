@@ -6,12 +6,13 @@ SD.Game = {
   state: 'boot', run: null, acc: 0, t: 0, frameN: 0,
   banner: null, later: [], pending: null, quiet: false,
   cx: 0, cy: 0, hurtV: 0, focusV: 0, riftV: 0, whiteout: 0,
-  mode: 'story', daily: null, lastResult: null, mapId: 'sundown',
+  mode: 'story', daily: null, lastResult: null, mapId: 'sundown', players: 1,
   _throttle: {},
 
   init() {
     SD.bus.clear();
     this.mapId = SD.map(SD.store.get('map', 'sundown')).id;
+    this.players = SD.store.get('players', 1) === 2 ? 2 : 1;
     this.wire();
     this.toTitle();
   },
@@ -22,17 +23,19 @@ SD.Game = {
     let seed = (Date.now() & 0x7fffffff) >>> 0;
     if (mode === 'daily') { this.daily = SD.dailySeed(); seed = this.daily.seed; }
     this.quiet = false;
-    this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.carry = null;
-    this.run = new SD.Run({ mode, seed, map: this.mapId });
+    this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.carry = null; this.carry2 = null;
+    this.run = new SD.Run({ mode, seed, map: this.mapId, players: this.players });
+    SD.input.coop = this.players === 2;
+    if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
     SD.bus.emit('phase', this.run.phase, this.run);
-    const p = this.run.p; this.cx = p.x; this.cy = p.y;
+    const p = this.run.p; this.cx = p.x + (this.players > 1 ? 13 : 0); this.cy = p.y;
     this.hurtV = 0; this.whiteout = 0; this.lastResult = null;
     this.state = 'play';
     SD.UI.onStart && SD.UI.onStart(this);
   },
   toTitle() {
-    this.quiet = true;
+    this.quiet = true; SD.input.coop = false;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
     this.quiet = false;
     this.state = 'title'; this.banner = null; this.pending = null; this.later = [];
@@ -40,15 +43,16 @@ SD.Game = {
     SD.UI.openTitle && SD.UI.openTitle(this);
     if (SD.audio.ctx) SD.audio.music('title');
   },
+  setPlayers(n) { this.players = n === 2 ? 2 : 1; SD.store.set('players', this.players); },
   setMap(id) { // from the title: switch the backdrop and remember the pick
     this.mapId = SD.map(id).id; SD.store.set('map', this.mapId);
     const sel = SD.UI.sel, screen = SD.UI.screen; this.toTitle(); SD.UI.sel = sel; SD.UI.screen = screen;
   },
   finish(won) {
-    const R = this.run, key = SD.bestKey(R.mapId, this.mode, this.daily ? this.daily.key : 0);
+    const R = this.run, key = SD.bestKey(R.mapId, this.mode, this.daily ? this.daily.key : 0, R.np);
     const prev = SD.store.get(key, 0);
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
-      acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, best: Math.max(prev, R.score), newBest: R.score > prev, mode: this.mode, clock: R.clock, map: R.mapId };
+      acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, best: Math.max(prev, R.score), newBest: R.score > prev, mode: this.mode, clock: R.clock, map: R.mapId, players: R.np };
     if (res.newBest) SD.store.set(key, R.score);
     const runs = SD.store.get('runs', 0); SD.store.set('runs', runs + 1);
     if (won && this.mode === 'story') SD.store.set(SD.beatKey(R.mapId), true);
@@ -62,24 +66,27 @@ SD.Game = {
   frame(realDt) {
     const dt = Math.min(0.1, Math.max(0, realDt));
     this.t += dt; this.frameN++;
-    const inp = SD.input.sample();
-    this.stepFrame(dt, inp);
+    const inp = SD.input.sample(), inp2 = this.players > 1 && SD.input.coop ? SD.input.samplePad(SD.input.p2Pad()) : null;
+    this.stepFrame(dt, inp, inp2);
     this.draw();
   },
   // separated so the harness can drive frames with synthetic input
-  stepFrame(dt, inp) {
+  stepFrame(dt, inp, inp2) {
     const G = this;
     if (G.state === 'play') {
-      if (inp.pause) { G.state = 'pause'; G.carry = null; SD.UI.openPause(G); SD.audio.play('select'); }
+      if (inp.pause || (inp2 && inp2.pause)) { G.state = 'pause'; G.carry = G.carry2 = null; SD.UI.openPause(G); SD.audio.play('select'); }
       else {
         // on displays faster than 60 Hz some frames run no step; keep their one-shot presses for the next step
         if (G.carry) inp = G.mergePresses(G.carry, inp);
+        if (inp2 && G.carry2) inp2 = G.mergePresses(G.carry2, inp2);
         G.acc += dt; let first = true, n = 0;
-        while (G.acc >= SD.DT && n < 6) { G.run.step(first ? inp : G.held(inp)); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
-        G.carry = n === 0 ? inp : null;
+        while (G.acc >= SD.DT && n < 6) { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
+        G.carry = n === 0 ? inp : null; G.carry2 = n === 0 ? inp2 : null;
         if (n >= 6) G.acc = 0;
       }
     } else if (G.state !== 'boot') {
+      // either of the posse can work the menus (pause, the saloon, the end screen)
+      if (inp2) { inp = Object.assign({}, inp); for (const k of ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause', 'any']) inp[k] = inp[k] || inp2[k]; }
       SD.UI.update(G, inp, dt);
       if (G.run && G.state !== 'shop') G.updateCamera(dt);
     }
@@ -91,7 +98,7 @@ SD.Game = {
     G.hurtV = Math.max(0, G.hurtV - dt * 1.6);
     G.whiteout = Math.max(0, G.whiteout - dt * 1.2);
     const R = G.run;
-    G.focusV = SD.approach(G.focusV, R && R.p.focusing ? 1 : 0, dt * 5);
+    G.focusV = SD.approach(G.focusV, R && R.anyFocus() ? 1 : 0, dt * 5);
     if (SD.audio.tick) SD.audio.tick();
   },
   mergePresses(prev, s) { // the newest snapshot, plus any one-shot press from a frame that ran no step
@@ -117,6 +124,7 @@ SD.Game = {
   wire() {
     const G = this, A = SD.audio, on = (ev, fn) => SD.bus.on(ev, (a, b, c) => { if (!G.quiet) fn(a, b, c); });
     const shake = a => SD.R.shake(a);
+    const padOf = p => !p || !p.idx ? SD.input.p1Pad() : SD.input.p2Pad();   // whose pad buzzes
     on('phase', (ph, R) => {
       if (R !== G.run) return;
       const d = R.waveDef;
@@ -146,7 +154,7 @@ SD.Game = {
     on('shot', (k, w) => {
       A.play(w.sfx, k === 'arc' ? 0.55 : 1); shake(w.kick * 0.55);
       if (w.after) G.after(0.22, () => A.play(w.after, 0.6));
-      if (k !== 'arc') SD.input.rumble(Math.min(1, w.kick / 7), 60);
+      if (k !== 'arc') SD.input.rumble(Math.min(1, w.kick / 7), 60, padOf(G.run && G.run.p));
     });
     on('fan', () => A.play('fan'));
     on('reload', () => A.play('reload'));
@@ -154,15 +162,18 @@ SD.Game = {
     on('empty', () => A.play('empty'));
     on('swap', () => A.play('select', 0.7));
     on('dash', () => A.play('dash'));
-    on('hurt', dmg => { A.play('hurt'); shake(4 + dmg * 0.25); G.hurtV = Math.min(1, G.hurtV + 0.35 + dmg / 40); SD.input.rumble(0.8, 140); });
-    on('playerDie', () => { A.play('die'); shake(12); SD.input.rumble(1, 400); });
+    on('hurt', (dmg, p) => { A.play('hurt'); shake(4 + dmg * 0.25); G.hurtV = Math.min(1, G.hurtV + 0.35 + dmg / 40); SD.input.rumble(0.8, 140, padOf(p)); });
+    on('playerDie', p => { A.play('die'); shake(12); SD.input.rumble(1, 400, padOf(p)); });
+    on('playerDown', p => { A.play('die'); shake(9); SD.input.rumble(1, 300, padOf(p)); G.say('P' + (p.idx + 1) + ' IS DOWN', 'STAND OVER THEM TO GET THEM BACK UP', { color: 'r', dur: 2.4 }); });
+    on('reviving', () => A.play('blip', 0.5));
+    on('revive', p => { A.play('whiskey'); if (G.run && G.run.phase !== 'clear') G.say('P' + (p.idx + 1) + ' IS BACK UP', '', { color: 'g', dur: 1.4, big: false }); });
     on('hitEnemy', (e, b) => {
       if (!G.throttle('hit', 0.03)) return;
       A.play(b && b.crit ? 'crit' : (e.d.fly || e.d.static ? 'metal' : 'hit'), 0.55);
     });
     on('kill', e => {
       A.play(e.d.fly || e.d.static ? 'explode' : 'die', e.boss ? 1 : 0.5);
-      if (e.boss) { shake(14); G.whiteout = 0.7; G.say(e.d.title + ' IS DOWN', '+' + e.d.bounty + ' BOUNTY', { color: 'y', dur: 2.6 }); if (G.run) A.music(G.run.map.music(G.run)); }
+      if (e.boss) { shake(14); G.whiteout = 0.7; G.say(e.d.title + ' IS DOWN', '+' + (G.run ? G.run.bountyOf(e) : e.d.bounty) + ' BOUNTY', { color: 'y', dur: 2.6 }); if (G.run) A.music(G.run.map.music(G.run)); }
       G.gore(e);
     });
     on('enemyShot', () => { if (G.throttle('es', 0.04)) A.play('enemyShot', 0.45); });
@@ -216,11 +227,15 @@ SD.Game = {
     SD.UI.drawOverlay(G);
     void Rr;
   },
-  updateCamera(dt) { // follow the player, lead toward the aim, lean toward a boss
+  updateCamera(dt) { // follow the player, lead toward the aim, lean toward a boss; with two, hold both
     const G = this, R = G.run, p = R.p, t = G.t;
     let tx = p.x + Math.cos(p.aim) * 48, ty = p.y - 18 + Math.sin(p.aim) * 30;
+    if (R.np > 1) { const [a, b] = R.players; tx = (a.x + b.x) / 2; ty = (a.y + b.y) / 2 - 18; }
     if (G.state === 'title') { const T = R.map.title; tx = T.x + Math.sin(t * 0.07) * T.ax; ty = T.y + Math.sin(t * 0.05) * T.ay; }
     if (R.boss && R.phase === 'wave') { tx = SD.lerp(tx, R.boss.x, 0.18); ty = SD.lerp(ty, R.boss.y, 0.18); }
+    if (R.np > 1) for (const q of R.players) {   // never lean so far that one of the posse leaves the screen
+      tx = SD.clamp(tx, q.x - SD.W / 2 + 24, q.x + SD.W / 2 - 24); ty = SD.clamp(ty, q.y - 20 - SD.H / 2 + 40, q.y - 20 + SD.H / 2 - 30);
+    }
     const k = G.state === 'title' ? 1 : 1 - Math.pow(0.0008, dt);
     G.cx = SD.lerp(G.cx, tx, k); G.cy = SD.lerp(G.cy, ty, k);
   },
@@ -326,7 +341,7 @@ SD.Game = {
     // night
     const night = G.nightLevel(R);
     const lights = [];
-    lights.push({ x: p.x, y: p.y - 14, r: 120, a: 0.9 });
+    for (const q of R.players) lights.push({ x: q.x, y: q.y - 14, r: R.np > 1 ? 105 : 120, a: 0.9 });
     for (const L of W.lights) {
       const lx = L.prop ? L.prop.x : L.x, ly = L.prop ? L.prop.y - 26 : L.y;
       if (L.prop && (L.prop.dead || !L.prop.def.light)) continue;   // a lamp the rift swapped for something dark
@@ -413,15 +428,29 @@ SD.Game = {
     }
   },
   queuePlayer(R) {
-    const Rr = SD.R, p = R.p, t = this.t;
     if (this.state === 'title') return;
-    const moving = p.moving && !R.dead;
+    for (const q of R.players) this.queueGunslinger(R, q);
+  },
+  PCOL: ['#ffd166', '#3ff0ff'],
+  queueGunslinger(R, p) {
+    const Rr = SD.R, t = this.t, coop = R.np > 1, pc = this.PCOL[p.idx];
+    const moving = p.moving && !p.down;
     let name = moving ? 'Prospector' : 'ProspectorIdle', col = moving ? Math.floor(p.walk) % 8 : Math.floor(t * 5) % 4;
     const o = { shadow: 9 };
+    if (p.idx) o.hue = [pc, 0.2];   // player two wears the rift's colours
     if (p.hurtFlash > 0) o.flash = 1;
     if (p.inv > 0 && p.dashT <= 0 && ((t * 20) | 0) % 2) o.alpha = 0.5;
-    if (R.dead) { o.alpha = 0.85; o.flash = 0; name = 'ProspectorIdle'; col = 0; }
-    if (p.dashT > 0) for (let i = 1; i <= 3; i++) Rr.sprite(name, p.dir, col, p.x - p.dvx * 0.018 * i, p.y - p.dvy * 0.018 * i, { alpha: 0.35 - i * 0.09, sortBias: -1 });
+    if (p.down) { o.alpha = coop && !R.dead ? 0.55 : 0.85; o.flash = 0; name = 'ProspectorIdle'; col = 0; }
+    if (coop) { // a ring at their feet and a tag over their hat, so nobody loses track of who is who
+      const x = p.x, y = p.y, k = p.down ? p.reviveT / SD.Run.REVIVE : 1;
+      Rr.push(y - 0.5, () => { const g = Rr.g; g.globalAlpha = p.down ? 0.9 : 0.55; g.strokeStyle = pc; g.lineWidth = p.down ? 2 : 1; g.beginPath(); g.ellipse(x + Rr.ox(), y + Rr.oy(), 12, 5, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); g.stroke(); g.globalAlpha = 1; });
+      Rr.push(y + 0.5, () => {
+        const sx = x - Rr.cam.x, sy = y - 50 - Rr.cam.y;
+        if (p.down && !R.dead) Rr.text(p.reviveT > 0 ? 'GETTING UP' : (((t * 3) | 0) % 2 ? 'DOWN' : 'HELP'), sx, sy - 10, { align: 'center', color: p.reviveT > 0 ? 'g' : 'r' });
+        Rr.text('P' + (p.idx + 1), sx, sy, { align: 'center', color: p.idx ? 'c' : 'y', alpha: 0.85 });
+      });
+    }
+    if (p.dashT > 0) for (let i = 1; i <= 3; i++) Rr.sprite(name, p.dir, col, p.x - p.dvx * 0.018 * i, p.y - p.dvy * 0.018 * i, { alpha: 0.35 - i * 0.09, sortBias: -1, hue: o.hue });
     Rr.sprite(name, p.dir, col, p.x, p.y, o);
     // a little laser-sight dot for the long guns after midnight
     if (R.has2089() && (p.cur === 'rail' || p.cur === 'arc')) { const x = p.x + Math.cos(p.aim) * 60, y = p.y - 20 + Math.sin(p.aim) * 60; Rr.push(p.y + 2, () => Rr.circle(x, y, 1, p.cur === 'rail' ? '#ff3ec8' : '#3ff0ff', 0.8)); }

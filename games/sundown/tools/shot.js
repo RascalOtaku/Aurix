@@ -1,5 +1,5 @@
 // Screenshots and a demo GIF, rendered headlessly through the real draw code.
-//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, boss)
+//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse)
 //   node shot.js --gif        -> also out/demo.gif and out/demo.mp4 (needs ffmpeg on PATH)
 'use strict';
 const fs = require('fs');
@@ -17,16 +17,16 @@ async function main() {
   if (!haveAssets) console.warn('no built assets: screenshots will show placeholder blocks');
   const G = SD.Game;
   const save = (name, scale) => { canvas.toPNG(path.join(OUT, name + '.png'), scale || 2); console.log('wrote out/' + name + '.png'); };
-  const brain = makeBrain(SD, { seed: 7, skill: 1 });
+  const brain = makeBrain(SD, { seed: 7, skill: 1 }), brain2 = makeBrain(SD, { seed: 8, skill: 1, seat: 1 });
   // a run the bot plays; the god flag keeps it alive so every phase can be shown
   const play = (secs, o) => {
     o = o || {};
     for (let i = 0; i < secs * 60; i++) {
       const R = G.run;
       if (G.state === 'shop') { if (o.stopAtShop) return true; brain.shop(R); G.state = 'play'; R.leaveShop(); }
-      if (o.god) R.p.hp = Math.max(R.p.hp, 60);
+      if (o.god) for (const q of R.players) if (!q.down || !o.keepDown) { if (q.down) R.getUp(q, 60); q.hp = Math.max(q.hp, 60); }
       const inp = brain.think(R);
-      G.stepFrame(SD.DT, inp);
+      G.stepFrame(SD.DT, inp, R.np > 1 ? brain2.think(R) : null);
       if (o.until && o.until(R)) return true;
     }
     return false;
@@ -70,6 +70,23 @@ async function main() {
   play(14, { god: true, until: r => r.boss && r.phaseT > 4 && r.bullets.length > 12 });
   G.draw(); save('12-revenant');
   G.setMap('sundown');
+
+  // the posse: two players on one screen
+  G.setPlayers(2); G.toTitle(); SD.UI.sel = 1; G.t = 40; G.draw(); save('13-posse-title');
+  G.start('story');
+  play(16, { god: true, until: r => r.phase === 'wave' && r.wave >= 2 && r.enemies.filter(e => !e.dead).length >= 6 && r.bullets.length > 4 });
+  SD.input.mode = 'kb'; G.draw(); save('14-posse-street');
+  { // P2 goes down; P1 stands over them
+    const Rp = G.run, [a, b] = Rp.players; b.inv = 0; Rp.hurtPlayer(999, b.x, b.y, b);
+    a.x = b.x - 14; a.y = b.y + 2; for (let i = 0; i < 70; i++) { a.hp = Math.max(a.hp, 60); G.stepFrame(SD.DT, SD.blankInput(), null); a.x = b.x - 14; a.y = b.y + 2; }
+    G.banner = null; G.draw(); save('15-posse-revive');
+  }
+  G.setMap('rainwire'); G.start('story');
+  const R3 = G.run; for (const q of R3.players) q.maxHp = 150; R3.players[0].weapons.arc = R3.players[0].weapons.winchester = true;
+  R3.enemies.length = 0; R3.queue.length = 0; R3.wave = 5; R3.nextWave();
+  play(20, { god: true, until: r => r.boss && r.phase === 'wave' && r.phaseT > 3 && r.bullets.length > 8 && Math.abs(r.boss.y - G.cy) < 130 && Math.abs(r.boss.x - G.cx) < 260 });
+  G.draw(); save('16-posse-marshal');
+  G.setPlayers(1); G.setMap('sundown');
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
