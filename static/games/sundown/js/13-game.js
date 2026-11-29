@@ -6,7 +6,7 @@ SD.Game = {
   state: 'boot', run: null, acc: 0, t: 0, frameN: 0,
   banner: null, later: [], pending: null, quiet: false,
   cx: 0, cy: 0, hurtV: 0, focusV: 0, riftV: 0, whiteout: 0,
-  mode: 'story', daily: null, lastResult: null, mapId: 'sundown', players: 1,
+  mode: 'story', daily: null, lastResult: null, mapId: 'sundown', players: 1, opts: {}, custom: { base: 'story', mut: [] },
   replay: null, lastReplay: null, idle: 0, demoN: 0,
   _throttle: {},
 
@@ -14,18 +14,25 @@ SD.Game = {
     SD.bus.clear();
     this.mapId = SD.map(SD.store.get('map', 'sundown')).id;
     this.players = SD.store.get('players', 1) === 2 ? 2 : 1;
+    const cu = SD.store.get('custom', null) || {};
+    this.custom = { base: cu.base === 'endless' ? 'endless' : 'story', mut: SD.normMut(cu.mut) };
     this.wire();
     this.toTitle();
   },
 
   /* ------------------------------------------------------------------ runs */
-  start(mode) {
-    this.mode = mode;
+  // o: { contract } for a wanted poster, { mut } for a custom night. Left out, the last night's
+  // options carry over, so RIDE AGAIN and RESTART RUN replay the same poster or the same rules.
+  start(mode, o) {
+    if (!o) o = mode === this.mode ? this.opts : {};
+    this.mode = mode; this.opts = o;
     let seed = (Date.now() & 0x7fffffff) >>> 0;
     if (mode === 'daily') { this.daily = SD.dailySeed(); seed = this.daily.seed; }
     this.quiet = false;
     this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.carry = null; this.carry2 = null;
-    this.run = new SD.Run({ mode, seed, map: this.mapId, players: this.players, daily: this.daily && mode === 'daily' ? this.daily.key : 0 });
+    const day = this.daily && mode === 'daily' ? this.daily.key : 0, C = mode === 'contract' ? SD.contract(o.contract) : null;
+    const mut = mode === 'daily' ? SD.dailyMut(day) : C ? C.mut : (o.mut || []);
+    this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut });
     this.replay = null;
     SD.input.coop = this.players === 2;
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
@@ -50,14 +57,22 @@ SD.Game = {
     this.mapId = SD.map(id).id; SD.store.set('map', this.mapId);
     const sel = SD.UI.sel, screen = SD.UI.screen; this.toTitle(); SD.UI.sel = sel; SD.UI.screen = screen;
   },
+  // where a night's best score is kept: posters on the board, custom rules under their own names
+  scoreKey(R) {
+    if (R.contract) return 'contract.' + R.contract;
+    const k = SD.bestKey(R.mapId, R.mode, this.daily ? this.daily.key : 0, R.np);
+    return R.mode !== 'daily' && R.mut.length ? k + '.mut.' + R.mut.join('+') : k;
+  },
   finish(won) {
-    const R = this.run, key = SD.bestKey(R.mapId, this.mode, this.daily ? this.daily.key : 0, R.np);
+    const R = this.run, key = this.scoreKey(R);
     const prev = SD.store.get(key, 0);
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
       acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, best: Math.max(prev, R.score), newBest: R.score > prev, mode: this.mode, clock: R.clock, map: R.mapId, players: R.np };
     if (res.newBest) SD.store.set(key, R.score);
     const runs = SD.store.get('runs', 0); SD.store.set('runs', runs + 1);
     if (won && this.mode === 'story') SD.store.set(SD.beatKey(R.mapId), true);
+    if (R.contract) { res.contract = R.contract; res.bounty2 = SD.Bounty.record(SD.contract(R.contract), won, R.score); }
+    res.mut = R.mut.slice(); res.goal = R.goal;
     // keep the night: always as the last run, and as a best when it beat the old one
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
     if (rep) { SD.Replay.save('last', rep); if (res.newBest) SD.Replay.save('best.' + key, rep, 'BEST'); }
@@ -198,13 +213,14 @@ SD.Game = {
       if (R !== G.run) return;
       const d = R.waveDef;
       if (ph === 'intro') {
-        const last = R.mode !== 'endless' && R.wave === 10;
+        const last = R.isLast();
         G.say(R.mode === 'endless' && R.wave > 10 ? 'WAVE ' + R.wave : (last ? 'LAST WAVE' : 'WAVE ' + R.wave), SD.fmtClock(d.hour * 60) + '  //  ' + R.map.sub(R), { color: R.map.color(R) });
         A.play('wave'); A.music(R.map.music(R));
       } else if (ph === 'bossIntro') {
         const b = SD.ENEMIES[R.bossPending]; G.say(b.title, b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
       } else if (ph === 'clear') {
-        G.say(R.mode !== 'endless' && R.wave >= 10 ? 'DAWN' : 'WAVE CLEARED', R.mode !== 'endless' && R.wave >= 10 ? R.map.dawnLine : R.map.shopLine, { color: 'g', dur: 2.4 });
+        const end = R.isLast(), dawn = end && R.wave >= 10;
+        G.say(dawn ? 'DAWN' : end ? 'POSTER TORN DOWN' : 'WAVE CLEARED', dawn ? R.map.dawnLine : end ? 'THE BOUNTY IS YOURS' : R.mods.noShop ? 'THE SALOON IS SHUT. A SUPPLY CRATE IS ON ITS WAY' : R.map.shopLine, { color: 'g', dur: 2.4 });
         A.play('clear');
       } else if (ph === 'shop') {
         if (G.state !== 'replay') { G.state = 'shop'; SD.UI.openShop(G); A.music('saloon'); }   // a replay settles the saloon itself
@@ -235,6 +251,9 @@ SD.Game = {
     on('playerDie', p => { A.play('die'); shake(12); SD.input.rumble(1, 400, padOf(p)); });
     on('playerDown', p => { A.play('die'); shake(9); SD.input.rumble(1, 300, padOf(p)); G.say('P' + (p.idx + 1) + ' IS DOWN', 'STAND OVER THEM TO GET THEM BACK UP', { color: 'r', dur: 2.4 }); });
     on('reviving', () => A.play('blip', 0.5));
+    on('supply', (cash, pts) => { A.play('buy'); G.say('SUPPLY CRATE', 'HEALTH, A STICK OF DYNAMITE, FULL GUNS' + (pts ? '  //  PURSE CASHED: +' + pts : ''), { color: 'y', dur: 2.2, big: false }); });
+    on('marked', () => { A.play('wave', 0.6); G.say('A MARKED MAN RIDES IN', 'TRIPLE SCORE AND FOUR TIMES THE BOUNTY, IF YOU CAN DROP THEM', { color: 'y', dur: 2.2, big: false }); });
+    on('markedDown', (e, b) => { A.play('clear', 0.7); G.say('BOUNTY COLLECTED', '+' + SD.fmtMoney(b), { color: 'y', dur: 1.6, big: false }); });
     on('revive', p => { A.play('whiskey'); if (G.run && G.run.phase !== 'clear') G.say('P' + (p.idx + 1) + ' IS BACK UP', '', { color: 'g', dur: 1.4, big: false }); });
     on('hitEnemy', (e, b) => {
       if (!G.throttle('hit', 0.03)) return;
@@ -438,6 +457,7 @@ SD.Game = {
       if (e.dead) continue;
       if (e.warn > 0) Rr.glow('red', e.x, e.y - 24 - (e.d.lift || 0), e.boss ? 0.8 : 0.35, 0.9);
       if (e.d.rift) Rr.glow(e.d.ai === 'glitch' ? 'cyan' : 'pink', e.x, e.y - 18 - (e.d.lift || 0), e.boss ? 2.4 : 0.5, 0.25);
+      if (e.marked) Rr.glow('fire', e.x, e.y - 20 - (e.d.lift || 0), 0.7, 0.3 + 0.15 * Math.sin(G.t * 6));
     }
     // damage numbers
     for (const f of R.floaters) {
@@ -486,6 +506,10 @@ SD.Game = {
     else { const idle = SD.assets.sheet(name + 'Idle'); if (idle) { name = name + 'Idle'; col = Math.floor(t * 5 + e.id) % idle.cols; } }
     if (d.fly && o.lift) Rr.push(e.y - 1, () => Rr.shadowAt(e.x, e.y, e.r * 0.8));
     Rr.sprite(name, e.dir, col, e.x, e.y, o);
+    if (e.marked && !e.dead) { // a gold star over a marked man's hat
+      const x = e.x, y = e.y - 50 - (d.lift || 0) + Math.sin(t * 4) * 2;
+      Rr.push(e.y + 1, () => SD.UI.star(x + Rr.ox(), y + Rr.oy(), true));
+    }
     if (d.shield && !e.dead && e.shieldA != null) {
       const up = e.shieldUp, a = e.shieldA, sc = d.scale || (e.boss ? 1.5 : 1), x = e.x, y = e.y;
       Rr.push(e.y + 0.5 + Math.sin(a) * 4, () => {

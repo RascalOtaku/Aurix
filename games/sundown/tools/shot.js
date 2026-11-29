@@ -108,6 +108,28 @@ async function main() {
   G.t = 41; G.draw(); save('20-attract-demo');
   G.lastReplay = repA; G.lastResult = { won: false, score: repA.result.score, wave: repA.result.wave, kills: repA.result.kills, bestCombo: 14, bounty: 410, acc: 47, time: repA.result.time, best: repA.result.score, newBest: true, mode: 'story', clock: repA.result.clock, map: 'sundown', players: 1, replay: true };
   G.run = SD.Replay.player(repA).R; G.state = 'over'; SD.UI.openEnd(); SD.UI.endSel = 1; G.draw(); save('21-end-watch-it-back');
+
+  // the bounty board: some stars already earned, so a few more posters are open
+  const earned = { greenhorn: 3, sixbullets: 2, goldfever: 1, drygulch: 2, stampede: 1 };
+  for (const [id, n] of Object.entries(earned)) { SD.store.set('stars.' + id, n); SD.store.set('contract.' + id, SD.contract(id).stars[0] + 1234); }
+  G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'board'); G.t = 40; G.draw(); save('22-title-bounty-board');
+  SD.UI.openBoard('highnoon'); G.draw(); save('23-bounty-board');
+  SD.UI.boardSel = SD.CONTRACTS.findIndex(c => c.id === 'midnight'); G.draw(); save('24-board-locked-poster');
+  G.custom = { base: 'story', mut: ['keg', 'marked', 'leadrain'].sort() }; G.custom.mut = SD.normMut(G.custom.mut);
+  SD.UI.openCustom(); SD.UI.custSel = 1 + SD.MUT_ORDER.indexOf('keg'); G.draw(); save('25-custom-night');
+  // a poster night in play: powder kegs going off and a marked man in the street
+  G.start('contract', { contract: 'stampede' }); SD.input.mode = 'kb';
+  play(90, { god: true, until: R => R.phase === 'wave' && R.enemies.some(e => e.marked && !e.dead && e.spawnT <= 0) && R.enemies.filter(e => !e.dead).length >= 5 });
+  { // bring the marked man and a few of the herd into frame, then set one off next to them
+    const R = G.run, p = R.p, live = R.enemies.filter(e => !e.dead && e.spawnT <= 0), mk = live.find(e => e.marked);
+    if (mk) { mk.x = p.x + 120; mk.y = p.y - 40; }
+    live.filter(e => !e.marked).slice(0, 5).forEach((e, i) => { e.x = p.x - 150 + i * 60; e.y = p.y + (i % 2 ? 70 : -80); });
+    for (let i = 0; i < 6; i++) G.stepFrame(SD.DT, brain.think(R));
+    const boom = R.enemies.find(e => !e.dead && !e.marked && !e.boss); if (boom) R.killEnemy(boom, 0);
+    for (let i = 0; i < 4; i++) G.stepFrame(SD.DT, SD.blankInput());
+  }
+  G.draw(); save('26-stampede-marked-man');
+  const Rc = G.run; Rc.score = 51840; Rc.wave = 6; Rc.won = true; G.finish(true); G.draw(); save('27-bounty-paid');
   G.toTitle();
 
   if (args.includes('--gif')) {

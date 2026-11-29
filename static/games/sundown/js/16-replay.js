@@ -105,6 +105,9 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     this.enc = []; for (let i = 0; i < R.np; i++) this.enc.push(new Encoder());
     this.ev = []; this.checks = [];
     this.head = { map: R.mapId, mode: R.mode, seed: R.seed, players: R.np, daily: opts.daily || 0 };
+    // the rules ride along, so a poster or a custom night plays back under them even if the board changes
+    if (R.mut.length) this.head.mut = R.mut.slice();
+    if (R.contract) { this.head.contract = R.contract; this.head.goal = R.goal; }
   }
   Recorder.prototype.push = function (R, inps) {
     if (R.steps % CHECK_EVERY === 0) this.checks.push([R.steps, stateHash(R)]);
@@ -119,12 +122,15 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     close(R, res) {
       const rc = R.rec; if (!rc) return null;
       const h = rc.head;
-      return {
+      const out = {
         fmt: FMT, v: 1, sim: SD.SIMVER, game: SD.VERSION, map: h.map, mode: h.mode, seed: h.seed, players: h.players, daily: h.daily,
         date: Date.now(), steps: R.steps,
         result: { score: R.score, wave: R.wave, kills: R.kills, won: !!R.won, dead: !!R.dead, clock: Math.round(R.clock), time: Math.round(R.t), final: stateHash(R), full: !!res },
         checks: rc.checks.slice(), ev: rc.ev.slice(), st: rc.enc.map(e => e.done()),
       };
+      if (h.mut) out.mut = h.mut.slice();
+      if (h.contract) { out.contract = h.contract; out.goal = h.goal; }
+      return out;
     },
     // is this a replay we can play here? returns null when fine, or why not, in a few words
     problem(rep) {
@@ -132,6 +138,8 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (rep.sim !== SD.SIMVER) return 'RECORDED ON ' + (rep.game ? 'V' + rep.game : 'ANOTHER VERSION') + ', THIS IS V' + SD.VERSION;
       if (!SD.MAPS[rep.map]) return 'UNKNOWN MAP';
       if (rep.st.length !== (rep.players === 2 ? 2 : 1)) return 'DAMAGED REPLAY';
+      if (rep.mut && (!Array.isArray(rep.mut) || SD.normMut(rep.mut).length !== rep.mut.length)) return 'RULES THIS VERSION DOES NOT KNOW';
+      if (rep.mode === 'contract' && !(rep.goal > 0)) return 'DAMAGED REPLAY';
       return null;
     },
 
@@ -139,7 +147,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
        drift is the step where the sim first disagreed with the recording, if it ever did. */
     player(rep) {
       const why = SD.Replay.problem(rep); if (why) throw new Error(why);
-      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false });
+      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal });
       const P = { rep, R, dec: rep.st.map(s => new Decoder(s)), ci: 0, ei: 0, drift: null, done: false, shops: [] };
       P.advance = function () {
         if (P.done) return false;
@@ -189,7 +197,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (!rep) return false;
       const data = JSON.stringify(rep), key = 'replay.' + slot;
       let idx = SD.Replay.index().filter(e => e.slot !== slot);
-      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date,
+      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date, contract: rep.contract || null, mut: rep.mut || [],
         score: rep.result.score, wave: rep.result.wave, won: rep.result.won, size: data.length };
       // make room: drop the oldest replays that are not a best (then any) until this one fits
       let total = idx.reduce((a, e) => a + (e.size || 0), 0) + data.length;
@@ -210,12 +218,14 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       return idx.sort((a, b) => (b.slot === 'last') - (a.slot === 'last') || b.date - a.date);
     },
     describe(e) {
-      const m = SD.map(e.map), mode = e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY';
+      const m = SD.map(e.map), C = e.contract && SD.contract(e.contract), n = (e.mut || []).length;
+      if (C) return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + 'POSTER: ' + C.tag + (e.players === 2 ? ' POSSE' : '');
+      const mode = (e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY') + (n && e.mode !== 'daily' ? ' +' + n + ' RULE' + (n > 1 ? 'S' : '') : '');
       return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + m.name + ' ' + mode + (e.players === 2 ? ' POSSE' : '');
     },
     fileName(rep) {
       const d = new Date(rep.date || Date.now()), pad = n => (n < 10 ? '0' : '') + n;
-      return 'sundown-' + rep.map + '-' + rep.mode + (rep.players === 2 ? '-posse' : '') + '-' + rep.result.score + '-' +
+      return 'sundown-' + rep.map + '-' + (rep.contract || rep.mode) + (rep.players === 2 ? '-posse' : '') + '-' + rep.result.score + '-' +
         d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.sdreplay';
     },
     parse(text) { try { const r = JSON.parse(text); return r && r.fmt === FMT ? r : null; } catch (e) { return null; } },

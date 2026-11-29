@@ -5,11 +5,17 @@
 
 SD.Run = function (opts) {
   const R = this;
-  R.mode = opts.mode || 'story';            // story | endless | daily
+  R.mode = opts.mode || 'story';            // story | endless | daily | contract (a wanted poster)
+  // a poster brings its own map, rules and goal; a replay passes them in as they were recorded
+  const C = R.mode === 'contract' ? SD.contract(opts.contract) : null;
+  R.contract = C ? C.id : null;
+  R.mut = SD.normMut(opts.mut != null ? opts.mut : C ? C.mut : []);
+  R.mods = SD.mutMods(R.mut);
+  R.goal = opts.goal || (C ? C.goal : 10);  // the wave whose clearing ends the night (endless never ends)
   R.np = opts.players === 2 ? 2 : 1;        // the posse: one or two gunslingers on one screen
   R.seed = opts.seed >>> 0 || 1864;
   SD.rng = SD.makeRng(R.seed);
-  R.mapId = SD.map(opts.map).id;
+  R.mapId = SD.map(opts.map || (C && C.map)).id;
   R.world = new SD.World(R.seed, R.mapId);
   R.map = R.world.map;
   R.t = 0; R.timeScale = 1; R.hitstop = 0; R.slow = 0;
@@ -49,7 +55,7 @@ SD.Run.prototype = {
   makePlayer(i) {
     const R = this, P1 = R.players[0];
     const q = {
-      idx: i, x: R.map.start.x + (i ? 26 : 0), y: R.map.start.y + (i ? 6 : 0), r: 8, vx: 0, vy: 0, hp: 100, maxHp: 100, speed: 118,
+      idx: i, x: R.map.start.x + (i ? 26 : 0), y: R.map.start.y + (i ? 6 : 0), r: 8, vx: 0, vy: 0, hp: R.mods.hpMax, maxHp: R.mods.hpMax, speed: 118,
       aim: -Math.PI / 2, dir: 0, walk: 0, moving: false,
       weapons: i ? P1.weapons : { revolver: true }, cur: 'revolver', ammo: {}, reloadT: 0, fireT: 0, fanQ: 0, fanT: 0,
       dashT: 0, dashCd: 0, dvx: 0, dvy: 0, inv: 0, hurtFlash: 0,
@@ -62,8 +68,14 @@ SD.Run.prototype = {
   living() { return this.players.filter(q => !q.down); },
   // somewhere for an outlaw to appear, out of sight of every gunslinger still standing
   spawnPoint(rift) { const L = this.living(), a = L[0] || this.players[0]; return this.world.spawnPoint(SD.rng, a.x, a.y, rift, L.slice(1)); },
-  // what an outlaw pays: a posse splits a thinner bounty
-  bountyOf(e) { return this.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty; },
+  // what an outlaw pays: a posse splits a thinner bounty; gold rush doubles it; a marked man pays four times over
+  bountyOf(e) {
+    let b = this.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty;
+    if (this.mods.bounty !== 1) b = Math.round(b * this.mods.bounty);
+    return e.marked ? b * 4 : b;
+  },
+  lastWave() { return this.mode === 'endless' ? Infinity : this.goal; },
+  isLast() { return this.wave >= this.lastWave(); },
   lead() { return this.players.find(q => !q.down) || this.players[0]; },
   anyFocus() { return this.players.some(q => q.focusing); },
   // the gunslinger an enemy is after: the nearest one standing, with a little stickiness so it does not dither
@@ -85,14 +97,23 @@ SD.Run.prototype = {
     const R = this;
     R.wave++;
     const waves = R.map.waves;
-    R.waveDef = R.mode !== 'endless' || R.wave <= waves.length ? waves[R.wave - 1] : SD.endlessWave(R.wave, R.map);
+    R.waveDef = R.wave <= waves.length ? waves[R.wave - 1] : SD.endlessWave(R.wave, R.map);
+    if (R.mods.riftAt && R.wave >= R.mods.riftAt && !R.waveDef.rift) R.waveDef = R.bloodWave(R.waveDef);
     const d = R.waveDef;
     R.queue = [];
-    for (const [k, n] of Object.entries(d.mix)) for (let i = 0; i < (R.np > 1 ? Math.round(n * SD.POSSE.count) : n); i++) R.queue.push(k);
+    const k0 = (R.np > 1 ? SD.POSSE.count : 1) * R.mods.count;
+    for (const [k, n] of Object.entries(d.mix)) for (let i = 0; i < (k0 === 1 ? n : Math.round(n * k0)); i++) R.queue.push(k);
     for (let i = R.queue.length - 1; i > 0; i--) { const j = Math.floor(SD.rng() * (i + 1)); [R.queue[i], R.queue[j]] = [R.queue[j], R.queue[i]]; }
     // turrets come early so the field changes shape at the start of a rift wave
     R.queue.sort((a, b) => (a === 'turret' ? -1 : 0) - (b === 'turret' ? -1 : 0));
     R.waveTotal = R.queue.length + (d.boss ? 1 : 0); R.waveKills = 0;
+    // marked men: one of this wave's outlaws (never a turret) carries a price on their head
+    R.markAt = -1; R.spawnedN = 0;
+    if (R.mods.marked && R.queue.length) {
+      let j = Math.floor(SD.rng() * R.queue.length);
+      for (let n = 0; n < R.queue.length && SD.ENEMIES[R.queue[j]].static; n++) j = (j + 1) % R.queue.length;
+      if (!SD.ENEMIES[R.queue[j]].static) R.markAt = j;
+    }
     R.clock = d.hour * 60; R.spawnT = 1.5; R.bossPending = d.boss || null;
     if (d.rift && !R.world.rift.on) { R.setPhase('rift'); return; }
     R.setPhase('intro');
@@ -101,8 +122,16 @@ SD.Run.prototype = {
     this.phase = ph; this.phaseT = 0;
     this.emit('phase', ph, this);
   },
+  // blood moon: a wave before midnight with the rift already open gets some of what came through it
+  bloodWave(d) {
+    const W = this.map.waves, first = W.findIndex(w => w.rift), before = new Set();
+    for (let i = 0; i < first; i++) for (const k of Object.keys(W[i].mix)) before.add(k);
+    const mix = Object.assign({}, d.mix);
+    if (first >= 0) for (const [k, n] of Object.entries(W[first].mix)) if (!before.has(k)) mix[k] = (mix[k] || 0) + Math.max(1, Math.floor(n * 0.4));
+    return Object.assign({}, d, { mix, rift: true, cap: d.cap + 1 });
+  },
   waveScale() { return (this.waveDef && this.waveDef.scale) || 1; },
-  waveCap() { const c = this.waveDef.cap; return this.np > 1 ? Math.round(c * SD.POSSE.cap) : c; },
+  waveCap() { const c = this.waveDef.cap, k = (this.np > 1 ? SD.POSSE.cap : 1) * this.mods.cap; return k === 1 ? c : Math.round(c * k); },
 
   /* ===================================================================== step */
   // one input snapshot in canonical form for gunslinger q (see SD.Run.AIM_STEPS); idempotent
@@ -131,7 +160,7 @@ SD.Run.prototype = {
     // focus slows the world; whoever is focusing is slowed a little less. Either of the posse can call it.
     const was = R.anyFocus(), fight = R.phase === 'wave' || R.phase === 'boss';
     for (const q of R.players) {
-      q.focusing = fight && !!inps[q.idx].focus && q.focus > 1 && !q.down && !R.dead;
+      q.focusing = fight && !!inps[q.idx].focus && q.focus > 1 && !q.down && !R.dead && !R.mods.noFocus;
       if (q.focusing) q.focus = Math.max(0, q.focus - dt0 * (30 - q.up.deadeye * 6));
     }
     const focus = R.anyFocus();
@@ -146,7 +175,7 @@ SD.Run.prototype = {
       case 'rift': R.updateRiftPhase(dt0); break;
       case 'bossIntro': if (R.phaseT > 3.2) { R.spawnBoss(R.bossPending); R.bossPending = null; R.setPhase('wave'); } break;
       case 'wave': R.updateSpawns(dt); R.checkClear(); break;
-      case 'clear': if (R.phaseT > 2.6) { if (R.mode !== 'endless' && R.wave >= 10) { R.won = true; R.setPhase('victory'); } else R.setPhase('shop'); } break;
+      case 'clear': if (R.phaseT > 2.6) { if (R.isLast()) { R.won = true; R.setPhase('victory'); } else if (R.mods.noShop) R.supply(); else R.setPhase('shop'); } break;
       case 'shop': return;            // the saloon screen drives this phase
       case 'victory': case 'dead': break;
     }
@@ -212,7 +241,8 @@ SD.Run.prototype = {
         const W = R.world, a = SD.ang(sp.x, sp.y, W.w / 2, W.h / 2), q = { x: sp.x + Math.cos(a) * 120, y: sp.y + Math.sin(a) * 120, r: 10 };
         W.pushOut(q); if (W.reachable(q.x, q.y)) sp = q;
       }
-      R.spawnEnemy(kind, sp.x, sp.y);
+      const e = R.spawnEnemy(kind, sp.x, sp.y);
+      if (R.spawnedN++ === R.markAt) R.markEnemy(e);
       R.spawnT = Math.max(0.35, 1.25 - R.wave * 0.07) * (SD.rng.range(0.7, 1.3));
     }
     // the clock follows the wave's progress
@@ -225,9 +255,22 @@ SD.Run.prototype = {
     R.stats.waves = R.wave;
     R.emit('waveClear', R.wave);
     R.setPhase('clear');
-    for (const q of R.players) if (q.down) R.getUp(q, 30);   // after the phase changes, so the clear banner is the one that shows
+    for (const q of R.players) if (q.down) R.getUp(q, 30);
+    if (R.mods.noHeal) for (const q of R.players) q.hp = Math.min(q.maxHp, q.hp + 15);   // iron night: the doc patches you up, and no more   // after the phase changes, so the clear banner is the one that shows
   },
   leaveShop() { if (this.rec) this.rec.event(this, 'leave'); this.nextWave(); },
+  // dry town: no saloon, so a cleared wave leaves a crate and the purse is cashed in as score
+  supply() {
+    const R = this, cash = R.p.money, pts = cash * 10;
+    for (const q of R.players) {
+      if (!R.mods.noHeal) q.hp = Math.min(q.maxHp, q.hp + 35);
+      q.dynamite = Math.min(9, q.dynamite + 1);
+      for (const k of SD.WEAPON_ORDER) if (q.weapons[k]) q.ammo[k] = R.magSize(k);
+    }
+    R.score += pts; R.p.money = 0;
+    R.emit('supply', cash, pts);
+    R.nextWave();
+  },
 
   /* ===================================================================== player */
   updatePlayer(inp, dt) {
@@ -243,7 +286,7 @@ SD.Run.prototype = {
     if (inp.dash && p.dashCd <= 0 && p.dashT <= 0) {
       let dx = inp.mx, dy = inp.my; if (Math.hypot(dx, dy) < 0.2) { dx = Math.cos(p.aim); dy = Math.sin(p.aim); }
       const m = Math.hypot(dx, dy); p.dvx = dx / m * 330; p.dvy = dy / m * 330;
-      p.dashT = 0.2; p.dashCd = 0.85 - p.up.boots * 0.12; p.inv = Math.max(p.inv, 0.28);
+      p.dashT = 0.2; p.dashCd = (0.85 - p.up.boots * 0.12) * R.mods.dashCd; p.inv = Math.max(p.inv, 0.28);
       R.emit('dash', p);
     }
     const sp = p.speed * (1 + p.up.boots * 0.1) * (p.reloadT > 0 ? 0.85 : 1);
@@ -323,11 +366,13 @@ SD.Run.prototype = {
       dir: 0, walk: SD.rng() * 8, cd: SD.rng.range(0.8, 1.8) + (d.cd || 0) * 0.3, burst: 0, burstT: 0, flash: 0, dead: false, deadT: 0, spawnT: 0.6,
       tele: 0, strafe: SD.rng.chance(0.5) ? 1 : -1, strafeT: SD.rng.range(1, 3), boss: !!d.boss, phase: 1, aT: 0, warn: 0, id: R._eid = (R._eid || 0) + 1 };
     if (R.np > 1) e.hp *= d.boss ? SD.POSSE.boss : SD.POSSE.hp;
+    if (R.mods.ehp !== 1 && !d.boss) e.hp *= R.mods.ehp;
     e.maxHp = e.hp;
     R.enemies.push(e);
     R.emit('spawn', e);
     return e;
   },
+  markEnemy(e) { e.marked = true; e.hp *= 2.5; e.maxHp = e.hp; this.emit('marked', e); },
   spawnBoss(kind) {
     const R = this, W = R.world;
     const at = R.map.bossAt(W, kind), b = R.spawnEnemy(kind, at.x, at.y);
@@ -364,7 +409,7 @@ SD.Run.prototype = {
   },
   enemyShoot(e, ang, o) {
     o = o || {};
-    const R = this, d = e.d, sp = (o.speed || d.bspeed || 240) * (R.mode === 'endless' ? 1 + Math.min(0.3, R.wave * 0.01) : 1);
+    const R = this, d = e.d, sp = (o.speed || d.bspeed || 240) * (R.mode === 'endless' ? 1 + Math.min(0.3, R.wave * 0.01) : 1) * R.mods.bspeed;
     const lift = d.lift || 0;
     R.bullets.push({ x: e.x + Math.cos(ang) * 10, y: e.y + Math.sin(ang) * 6, px: e.x, py: e.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: o.life || 2.4, owner: 'e',
       dmg: (o.dmg || d.dmg || 8) * R.waveScale(), col: o.col || (d.rift ? (d.ai === 'glitch' ? '#3ff0ff' : '#ff3ec8') : '#ffb070'), big: o.big || d.fly, lift: lift + 20, hit: [] });
@@ -386,14 +431,16 @@ SD.Run.prototype = {
     R.kills++; R.waveKills++;
     R.combo++; R.comboT = 2.6; R.bestCombo = Math.max(R.bestCombo, R.combo);
     const mult = 1 + Math.min(4, Math.floor(R.combo / 5) * 0.5);
-    R.score += Math.round(e.d.score * mult);
+    R.score += Math.round(e.d.score * mult * R.mods.score * (e.marked ? 3 : 1));
     p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4));
     // bounty: coins that fly out and get pulled to you
     let v = R.bountyOf(e); const n = Math.min(8, Math.ceil(v / 4));
     for (let i = 0; i < n; i++) { const c = Math.ceil(v / (n - i)); v -= c; R.pickups.push({ kind: 'coin', v: c, x: e.x, y: e.y, vx: SD.rng.range(-70, 70), vy: SD.rng.range(-70, 70), t: 0, life: 14 }); } // sim rng: coins are money, so their scatter must replay
-    if (SD.rng() < (e.boss ? 1 : 0.07)) R.pickups.push({ kind: 'health', v: e.boss ? 60 : 20, x: e.x, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
+    if (SD.rng() < (e.boss ? 1 : 0.07) && !R.mods.noHeal) R.pickups.push({ kind: 'health', v: e.boss ? 60 : 20, x: e.x, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (SD.rng() < 0.05) R.pickups.push({ kind: 'dynamite', v: 1, x: e.x + 6, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (e.d.fly) R.explode(e.x, e.y, e.boss ? 140 : 38, e.boss ? 0 : 18, 'e', true);
+    else if (R.mods.keg && !e.boss) R.explode(e.x, e.y, 42, 30, 'keg', true);   // powder keg: they go up, and take their friends
+    if (e.marked) R.emit('markedDown', e, R.bountyOf(e));
     if (e.boss) { R.boss = null; R.hitstop = 0.3; R.slow = 1.2; }
     else R.hitstop = Math.max(R.hitstop, 0.03);
     R.emit('kill', e, R.combo);
@@ -471,7 +518,7 @@ SD.Run.prototype = {
     R.emit('breakProp', prop);
     for (let i = 0; i < 14; i++) R.parts.push({ x: prop.x + SD.fx.range(-10, 10), y: prop.y - 10, z: SD.fx.range(0, 16), vx: SD.fx.range(-120, 120), vy: SD.fx.range(-70, 50), vz: SD.fx.range(60, 180), t: SD.fx.range(0.6, 1.2), col: d.mat === 'metal' ? '#5a5f72' : '#8a5a32', w: 3, h: 2, g: 420, floor: prop.y + SD.fx.range(-6, 6) });
     if (d.explode) R.explode(prop.x, prop.y - 8, 90, 120, 'world');
-    else if (d.drop && SD.rng() < d.drop) R.pickups.push({ kind: SD.rng() < 0.6 ? 'coin' : (SD.rng() < 0.5 ? 'health' : 'dynamite'), v: SD.rng() < 0.6 ? 6 : 20, x: prop.x, y: prop.y, vx: 0, vy: 0, t: 0, life: 16 });
+    else if (d.drop && SD.rng() < d.drop) R.pickups.push({ kind: SD.rng() < 0.6 ? 'coin' : (SD.rng() < 0.5 && !R.mods.noHeal ? 'health' : 'dynamite'), v: SD.rng() < 0.6 ? 6 : 20, x: prop.x, y: prop.y, vx: 0, vy: 0, t: 0, life: 16 });
   },
 
   /* ===================================================================== dynamite */
@@ -515,7 +562,7 @@ SD.Run.prototype = {
     }
     for (const p of R.players) {
       const dp = SD.dist(x, y, p.x, p.y);
-      if (dp < radius + p.r) R.hurtPlayer(Math.round((owner === 'p' ? 26 : owner === 'world' ? 38 : dmg) * (1 - 0.5 * dp / (radius + p.r))), x, y, p);
+      if (dp < radius + p.r) R.hurtPlayer(Math.round((owner === 'p' ? 26 : owner === 'world' ? 38 : owner === 'keg' ? 14 : dmg) * (1 - 0.5 * dp / (radius + p.r))), x, y, p);
     }
     for (const pr of R.world.props) {
       if (pr.dead || !pr.def.hp) continue;
@@ -573,7 +620,13 @@ SD.Run.prototype = {
   /* ===================================================================== shop */
   // in endless the upgrades go twice as deep, so late-night bounty still has somewhere to go
   maxOf(item) { return this.mode === 'endless' && !item.weapon && item.max < 50 ? item.max * 2 : item.max; },
-  shopPrice(item) { const n = this.owned(item.id); return Math.round(item.cost * (item.max > 1 && item.max < 50 ? 1 + n * 0.5 : 1) * (this.np > 1 ? SD.POSSE.price : 1)); },
+  shopPrice(item) {
+    const n = this.owned(item.id), M = this.mods;
+    let c = item.cost * (item.max > 1 && item.max < 50 ? 1 + n * 0.5 : 1) * (this.np > 1 ? SD.POSSE.price : 1);
+    if (M.price !== 1) c *= M.price;
+    if (M.sixgun && item.max > 1 && item.max < 50) c *= 0.5;   // six-gun: what is left to buy is the revolver's kit, at half
+    return Math.round(c);
+  },
   owned(id) {
     const p = this.p;
     if (SD.WEAPONS[id]) return p.weapons[id] ? 1 : 0;
@@ -581,6 +634,10 @@ SD.Run.prototype = {
     return 0;
   },
   canBuy(item) {
+    const M = this.mods;
+    if (item.weapon && M.sixgun) return 'SIX-GUN ONLY';
+    if (item.id === 'whiskey' && M.noHeal) return 'IRON NIGHT';
+    if (item.id === 'duster' && M.hpMax < 100) return 'GLASS JAW';
     if (item.rift && !this.has2089()) return 'AFTER MIDNIGHT';
     if (this.owned(item.id) >= this.maxOf(item)) return 'SOLD OUT';
     if (item.id === 'whiskey' && this.players.every(q => q.hp >= q.maxHp)) return 'FULL HEALTH';
@@ -598,7 +655,7 @@ SD.Run.prototype = {
     switch (item.id) {
       case 'whiskey': for (const q of all) q.hp = Math.min(q.maxHp, q.hp + 45); break;
       case 'dynamite': for (const q of all) q.dynamite = Math.min(9, q.dynamite + 2); break;
-      case 'duster': p.up.duster++; for (const q of all) { q.maxHp += 25; q.hp = q.maxHp; } break;
+      case 'duster': p.up.duster++; for (const q of all) { q.maxHp += 25; q.hp = R.mods.noHeal ? q.hp + 25 : q.maxHp; } break;
       case 'cylinder': p.up.cylinder++; for (const q of all) for (const k of SD.WEAPON_ORDER) q.ammo[k] = R.magSize(k); break;
       default:
         if (SD.WEAPONS[item.id]) { p.weapons[item.id] = true; for (const q of all) { q.ammo[item.id] = R.magSize(item.id); R.p = q; R.switchTo(item.id); } R.p = R.lead(); }
