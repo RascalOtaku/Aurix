@@ -463,6 +463,195 @@ function stateHash(R) {
     G.setPlayers(1); G.setMap('sundown'); G.toTitle();
   });
 
+  /* ------------------------------------------------------------------ replays */
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const recordRun = (o) => {
+    o = o || {};
+    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1 });
+    const B = makeBrain(SD, { seed: o.brain || 4, skill: o.skill == null ? 1 : o.skill }), B2 = makeBrain(SD, { seed: (o.brain || 4) + 1, skill: 1, seat: 1 });
+    for (let i = 0; i < (o.secs || 120) * 60 && !R.dead && !R.won; i++) {
+      if (R.phase === 'shop') { B.shop(R); R.leaveShop(); }
+      R.step(B.think(R), R.np > 1 ? B2.think(R) : null);
+    }
+    return { R, rep: SD.Replay.close(R, o.cut ? null : {}) };
+  };
+
+  await test('inputs are made canonical: 4096 aim angles, stick steps, a whole-pixel throw, and it is idempotent', () => {
+    const R = new SD.Run({ mode: 'story', seed: 5 }), p = R.p;
+    SD.R.cam.x = 100; SD.R.cam.y = 40;
+    const mouse = Object.assign(SD.blankInput(), { mx: 0.7071, my: -0.7071, aimScreen: { x: p.x - 100 + 80, y: p.y - 20 - 40 }, fire: true, slot: 3, swap: -4 });
+    const c = R.canon(mouse, p);
+    assert(Math.abs(c.aimAngle) < 1e-9, 'mouse straight to the right is angle 0, got ' + c.aimAngle);
+    eq(c.aimDist, Math.round(Math.hypot(80, 20)), 'throw distance from the player'); eq(c.swap, -1); eq(c.slot, 3); eq(c.mx, 90 / 127); eq(c.my, -90 / 127);
+    eq(JSON.stringify(R.canon(c, p)), JSON.stringify(c), 'canonical input passes through unchanged');
+    SD.R.cam.x = 9999; eq(JSON.stringify(R.canon(c, p)), JSON.stringify(c), 'the camera only matters for raw mouse input');
+    const stick = R.canon(Object.assign(SD.blankInput(), { aimVec: { x: 0, y: -1 } }), p);
+    eq(SD.Run.aimIdx(stick.aimAngle), 3072, 'straight up is three quarters of a turn');
+    for (let i = 0; i < 4096; i += 37) eq(SD.Run.aimIdx(SD.Run.aimAng(i)), i, 'angle ' + i + ' survives a round trip');
+    SD.R.cam.x = SD.R.cam.y = 0;
+  });
+
+  await test('the replay byte stream round-trips any input, including long repeats and aim wrapping past a full turn', () => {
+    SD.rng = SD.makeRng(99); const rng = SD.makeRng(7);
+    const R = new SD.Run({ mode: 'story', seed: 1, record: true }), rec = SD.Replay.recorder(R, {});
+    const sent = [];
+    for (let i = 0; i < 3000; i++) {
+      const hold = i > 600 && i < 1200;   // 600 identical steps
+      const c = hold ? sent[sent.length - 1] : R.canon(Object.assign(SD.blankInput(), {
+        mx: rng.range(-1, 1), my: rng.chance(0.3) ? 0 : rng.range(-1, 1), aimAngle: rng.chance(0.1) ? null : (i * 0.37) % (Math.PI * 2) - Math.PI,
+        aimDist: rng.chance(0.5) ? rng.int(0, 220) : null, fire: rng.chance(0.5), alt: rng.chance(0.1), focus: rng.chance(0.2), reload: rng.chance(0.05),
+        dyn: rng.chance(0.02), dash: rng.chance(0.05), slot: rng.chance(0.05) ? rng.int(1, 5) : 0, swap: rng.chance(0.03) ? rng.pick([-1, 1]) : 0, autoFire: rng.chance(0.1) }), R.p);
+      sent.push(c); rec.push({ steps: i, np: 1, score: 0, kills: 0, wave: 0, phase: 'x', enemies: [], bullets: [], clock: 0, players: R.players }, [c]);
+    }
+    const st = rec.enc[0].done(); R.rec = rec; R.steps = 3000;
+    const rep = SD.Replay.close(R, null), P = SD.Replay.player(Object.assign(rep, { st: [st] }));
+    const dec = P.dec[0];
+    const keys = ['mx', 'my', 'aimAngle', 'aimDist', 'fire', 'alt', 'focus', 'reload', 'dyn', 'dash', 'slot', 'swap', 'autoFire'];
+    for (let i = 0; i < sent.length; i++) {
+      const f = dec.next(), c = sent[i];
+      const back = { mx: f[0] / 127, my: f[1] / 127, aimAngle: f[2] < 0 ? null : SD.Run.aimAng(f[2]), aimDist: f[3] < 0 ? null : f[3], fire: !!(f[4] & 1), alt: !!(f[4] & 2), focus: !!(f[4] & 4), reload: !!(f[4] & 8), dyn: !!(f[4] & 16), dash: !!(f[4] & 32), autoFire: !!(f[4] & 128), slot: f[5], swap: f[6] - 1 };
+      for (const k of keys) eq(back[k], c[k], 'step ' + i + ' ' + k);
+    }
+    assert(st.length < 3000 * 10, 'compact even for noise: ' + st.length + ' characters for 3000 steps');
+  });
+
+  await test('a recorded night plays back exactly: solo with saloon visits, and a posse', () => {
+    const a = recordRun({ secs: 200, seed: 31 });
+    assert(a.rep.ev.some(e => e[1] === 'buy') && a.rep.ev.some(e => e[1] === 'leave'), 'the run went shopping');
+    assert(a.rep.checks.length >= 10, 'checkpoints along the way');
+    const v = SD.Replay.verify(clone(a.rep));
+    assert(v.verified, 'verified, drift ' + v.drift); eq(v.score, a.R.score); eq(v.kills, a.R.kills); eq(v.steps, a.R.steps);
+    const b = recordRun({ secs: 120, seed: 77, players: 2, map: 'rainwire' });
+    eq(b.rep.st.length, 2, 'one stream per player');
+    assert(SD.Replay.verify(clone(b.rep)).verified, 'posse verified');
+  });
+
+  await test('a doctored replay is caught: a changed score, a changed input, a purchase that never happened, another version', () => {
+    const { rep } = recordRun({ secs: 150, seed: 12 });
+    const s1 = clone(rep); s1.result.score += 1000; assert(!SD.Replay.verify(s1).verified, 'score edit');
+    const s2 = clone(rep), raw = Buffer.from(s2.st[0], 'base64'); raw[Math.floor(raw.length / 3)] ^= 0x05; s2.st[0] = raw.toString('base64');
+    let v2; try { v2 = SD.Replay.verify(s2); } catch (e) { v2 = { verified: false }; }
+    assert(!v2.verified, 'input edit');
+    const s3 = clone(rep), i = s3.ev.findIndex(e => e[1] === 'leave'); s3.ev.splice(i, 0, [s3.ev[i][0], 'buy', 'rail']);
+    assert(!SD.Replay.verify(s3).verified, 'an extra purchase');
+    const s4 = clone(rep); s4.sim = SD.SIMVER - 1; assert(/RECORDED ON/.test(SD.Replay.problem(s4)), 'old sim version is refused');
+    eq(SD.Replay.problem({ fmt: 'nope' }), 'NOT A SUNDOWN REPLAY'); eq(SD.Replay.parse('{not json'), null);
+  });
+
+  await test('the command-line verifier passes a real replay and fails a doctored one', () => {
+    const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+    const { rep } = recordRun({ secs: 60, seed: 8 }), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdrep-'));
+    const good = path.join(dir, 'good.sdreplay'), bad = path.join(dir, 'bad.sdreplay');
+    fs.writeFileSync(good, JSON.stringify(rep)); const b = clone(rep); b.result.score = 999999; fs.writeFileSync(bad, JSON.stringify(b));
+    const run = f => cp.spawnSync(process.execPath, [path.join(__dirname, 'verify.js'), f], { encoding: 'utf8' });
+    const g = run(good); eq(g.status, 0, g.stdout + g.stderr); assert(/^OK/.test(g.stdout), g.stdout);
+    const x = run(bad); eq(x.status, 1, x.stdout); assert(/FAIL/.test(x.stdout), x.stdout);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  await test('a 30 Hz screen still records a replay that verifies through the saloon', () => {
+    const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('sundown'); G.start('story');
+    const B = makeBrain(SD, { seed: 4 });
+    for (let i = 0; i < 100 * 17 && !G.run.dead && !G.pending; i++) {
+      if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); }
+      G.stepFrame((2 + i % 4) * SD.DT, B.think(G.run), null);   // two to five sim steps a frame, as on a 30 Hz display or after a hitch
+    }
+    const rep = SD.Replay.close(G.run, null);
+    assert(rep.ev.some(e => e[1] === 'leave'), 'went to the saloon');
+    const v = SD.Replay.verify(clone(rep));
+    assert(v.verified, 'verified, drift ' + v.drift + ', ' + v.steps + ' of ' + rep.steps + ' steps');
+    G.toTitle();
+  });
+
+  await test('broken and bent replays are refused or end cleanly, never throw', () => {
+    const { rep } = recordRun({ secs: 60, seed: 9 });
+    const cut = clone(rep); cut.st[0] = cut.st[0].slice(0, Math.floor(cut.st[0].length / 2));
+    let v; try { v = SD.Replay.verify(cut); } catch (e) { v = { threw: e.message }; }
+    assert(!v.threw && !v.verified, 'a cut-off stream ends as out of step: ' + JSON.stringify(v));
+    const P = SD.Replay.player(clone(cut)); for (let i = 0; i < rep.steps + 10 && !P.done; i++) P.advance(); assert(P.done && !P.verified, 'the player stops too');
+    for (const k of ['checks', 'ev', 'result']) { const b = clone(rep); delete b[k]; eq(SD.Replay.problem(b), 'DAMAGED REPLAY', 'no ' + k); }
+    const won = clone(rep); won.result.won = !won.result.won; assert(!SD.Replay.verify(won).verified, 'a claimed dawn that never came');
+    const kills = clone(rep); kills.result.kills += 5; assert(!SD.Replay.verify(kills).verified, 'claimed kills');
+    const day = clone(rep); day.mode = 'daily'; day.daily = 20261129; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN");
+    day.seed = SD.dailySeed(new Date(2026, 10, 29)).seed; eq(SD.Replay.problem(day), null, 'the right seed for that day passes');
+    // a replay too big to keep is refused without clearing out the others
+    for (const k of Object.keys(env.store)) if (/^sundown\.(replay|replays)/.test(k)) delete env.store[k];
+    SD.Replay.save('keep', clone(rep)); const lim = SD.Replay.LIMIT; SD.Replay.LIMIT = SD.Replay.size(rep) + 100;
+    const big = clone(rep); big.pad = 'x'.repeat(SD.Replay.size(rep) + 200);
+    assert(!SD.Replay.save('big', big), 'too big'); SD.Replay.LIMIT = lim;
+    eq(SD.Replay.list().map(e => e.slot).join(), 'keep', 'the other replay is still there'); SD.Replay.remove('keep'); eq(SD.Replay.list().length, 0);
+  });
+
+  await test('the game keeps the last night and your bests, makes room in storage, and lists them', () => {
+    for (const k of Object.keys(env.store)) if (/^sundown\.(replay|replays|best)/.test(k)) delete env.store[k];
+    const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('sundown'); G.start('story');
+    autoplayGame(SD, G, 70);
+    G.finish(false);
+    assert(G.lastReplay && G.lastResult.replay, 'the end screen has a replay');
+    const L = SD.Replay.list(); eq(L[0].slot, 'last'); assert(L.some(e => e.slot.startsWith('best.')), 'a first score is a best');
+    eq(SD.Replay.load('last').steps, G.lastReplay.steps);
+    assert(SD.Replay.verify(SD.Replay.load('last')).verified, 'what the game saved plays back exactly');
+    // room: with a tight limit the oldest non-best goes first
+    const lim = SD.Replay.LIMIT, one = SD.Replay.size(G.lastReplay); SD.Replay.LIMIT = one * 3 + 10;
+    for (let i = 0; i < 3; i++) SD.Replay.save('extra' + i, Object.assign(clone(G.lastReplay), { date: 1000 + i }));
+    const slots = SD.Replay.list().map(e => e.slot);
+    assert(slots.includes('last') && slots.some(s => s.startsWith('best.')), 'kept last and best: ' + slots);
+    assert(!slots.includes('extra0') && slots.includes('extra2'), 'dropped the oldest extra: ' + slots);
+    SD.Replay.LIMIT = lim; for (const s of ['extra0', 'extra1', 'extra2']) SD.Replay.remove(s);
+    eq(SD.Replay.describe({ slot: 'last', map: 'rainwire', mode: 'daily', daily: 20261129, players: 2 }), 'LAST RUN: RAINWIRE DAILY 11-29 POSSE');
+    assert(/^sundown-sundown-story-\d+-\d{8}\.sdreplay$/.test(SD.Replay.fileName(G.lastReplay)), SD.Replay.fileName(G.lastReplay));
+  });
+
+  await test('watching a replay: speeds, pause, skipping to the next wave, the saloon, and a verified end card', () => {
+    const G = SD.Game, { rep } = recordRun({ secs: 160, seed: 21 }), bl = () => SD.blankInput();
+    const press = o => G.stepFrame(SD.DT, Object.assign(bl(), o));
+    assert(G.watch(clone(rep), { from: 'replays' })); eq(G.state, 'replay'); G.draw();
+    press({ right: true }); eq(G.replay.speed, 2); press({ right: true }); press({ right: true }); press({ right: true }); press({ right: true }); eq(G.replay.speed, 8, 'tops out at 8x');
+    press({ left: true }); eq(G.replay.speed, 4);
+    const s0 = G.run.steps; for (let i = 0; i < 10; i++) press({}); assert(G.run.steps - s0 >= 36, '4x runs about four steps a frame: ' + (G.run.steps - s0));
+    press({ confirm: true }); assert(G.replay.paused); const s1 = G.run.steps; press({}); eq(G.run.steps, s1, 'paused'); press({ confirm: true });
+    const w = G.run.wave; press({ down: true }); for (let i = 0; i < 200 && G.replay.skipTo; i++) press({});
+    assert(G.run.wave > w || G.replay.P.done, 'skipped to the next wave'); eq(G.quiet, false, 'sound is back after the skip'); G.draw();
+    for (let i = 0; i < 4000 && !G.replay.P.done; i++) press({});
+    assert(G.replay.P.done && G.replay.P.verified, 'the end of the tape, verified'); assert(G.replay.shopsSeen > 0, 'it showed the saloon visits'); G.draw();
+    for (let i = 0; i < 30; i++) press({}); press({ confirm: true }); eq(G.run.steps, 0, 'Enter watches it again'); eq(G.state, 'replay');
+    press({ back: true }); eq(G.state, 'title'); eq(SD.UI.screen, 'replays', 'back to the replays screen');
+    G.draw(); SD.UI.screen = 'title';
+  });
+
+  await test('the bundled demo nights still play back exactly (regenerate with make_demo.js if this fails)', () => {
+    assert(SD.DEMOS && SD.DEMOS.length >= 2, 'demos are bundled');
+    for (const d of SD.DEMOS) { eq(SD.Replay.problem(d), null); const v = SD.Replay.verify(clone(d)); eq(v.drift, null, d.map + ' demo drifts'); }
+  });
+
+  await test('left alone on the title the demo plays, and any key brings the title back', () => {
+    const G = SD.Game; G.toTitle(); SD.UI.screen = 'title';
+    for (let i = 0; i < (G.ATTRACT + 1) * 60; i++) G.stepFrame(SD.DT, SD.blankInput());
+    eq(G.state, 'replay'); assert(G.replay.attract, 'attract mode');
+    for (let i = 0; i < 120; i++) G.stepFrame(SD.DT, SD.blankInput());
+    assert(G.run.steps > 100, 'the demo is playing'); G.draw();
+    G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { any: true })); eq(G.state, 'title');
+    G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { down: true })); eq(G.idle, 0, 'input resets the idle timer');
+  });
+
+  await test('the replays screen and the end screen: watch, delete, and every button draws', () => {
+    const G = SD.Game, bl = () => SD.blankInput(); G.toTitle();
+    const items = SD.UI.titleItems(), ri = items.findIndex(i => i.act === 'replays'); assert(ri > 0 && /SAVED/.test(items[ri].right), 'title shows saved replays');
+    SD.UI.sel = ri; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(SD.UI.screen, 'replays'); G.draw();
+    const n = SD.Replay.list().length; assert(n >= 2, 'last and best listed');
+    G.stepFrame(SD.DT, Object.assign(bl(), { left: true })); eq(SD.UI.repAct, 2, 'left from WATCH wraps to DELETE');
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(SD.Replay.list().length, n - 1, 'deleted one'); G.draw();
+    SD.UI.repSel = 0; SD.UI.repAct = 0; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(G.state, 'replay', 'watch from the list');
+    G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(SD.UI.screen, 'replays');
+    G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(SD.UI.screen, 'title');
+    // the end screen's four buttons
+    G.start('story'); for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl()); G.finish(false); G.draw();
+    eq(SD.UI.endItems(G).length, 4);
+    SD.UI.endSel = 0; G.stepFrame(SD.DT, Object.assign(bl(), { right: true })); eq(SD.UI.endSel, 1);
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(G.state, 'replay'); assert(!G.replay.attract);
+    G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(G.state, 'title');
+  });
+
   await test('posse details: contact hurts whoever is touched, spawns keep clear of both, the camera keeps both in view, the boss banner pays what the purse gets', () => {
     const R = new SD.Run({ mode: 'story', seed: 41, players: 2 }); R.phase = 'wave'; R.queue = []; R.spawnT = 1e9; R.enemies.length = 0;
     const [a, b] = R.players; a.x = 300; a.y = 300; b.x = 700; b.y = 300; a.inv = b.inv = 0;

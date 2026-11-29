@@ -42,5 +42,17 @@
     requestAnimationFrame(tick);
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && SD.Game.state === 'play') { SD.Game.state = 'pause'; SD.UI.openPause(SD.Game); } });
+  // drop a .sdreplay file anywhere on the page to watch it (not in the middle of a night)
+  addEventListener('dragover', e => { e.preventDefault(); });
+  addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0], G = SD.Game;
+    if (!f || !SD.Replay) return;
+    if (G.state === 'play' || G.state === 'pause' || G.state === 'shop') { SD.UI.toast('FINISH THE NIGHT FIRST, THEN DROP THE REPLAY', 'o'); return; }
+    SD.Replay.readFile(f, (rep, why) => {
+      if (!rep || why) { if (G.state !== 'title') G.toTitle(); SD.UI.toast(why || 'NOT A SUNDOWN REPLAY', 'r'); return; }
+      G.watch(rep, { from: 'replays' });
+    });
+  });
   addEventListener('keydown', e => { if (e.code === 'F11' || (e.code === 'Enter' && e.altKey)) { e.preventDefault(); if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); } });
 })();

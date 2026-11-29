@@ -7,6 +7,7 @@ SD.Game = {
   banner: null, later: [], pending: null, quiet: false,
   cx: 0, cy: 0, hurtV: 0, focusV: 0, riftV: 0, whiteout: 0,
   mode: 'story', daily: null, lastResult: null, mapId: 'sundown', players: 1,
+  replay: null, lastReplay: null, idle: 0, demoN: 0,
   _throttle: {},
 
   init() {
@@ -24,7 +25,8 @@ SD.Game = {
     if (mode === 'daily') { this.daily = SD.dailySeed(); seed = this.daily.seed; }
     this.quiet = false;
     this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.carry = null; this.carry2 = null;
-    this.run = new SD.Run({ mode, seed, map: this.mapId, players: this.players });
+    this.run = new SD.Run({ mode, seed, map: this.mapId, players: this.players, daily: this.daily && mode === 'daily' ? this.daily.key : 0 });
+    this.replay = null;
     SD.input.coop = this.players === 2;
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
@@ -35,7 +37,7 @@ SD.Game = {
     SD.UI.onStart && SD.UI.onStart(this);
   },
   toTitle() {
-    this.quiet = true; SD.input.coop = false;
+    this.quiet = true; SD.input.coop = false; this.replay = null; this.idle = 0; this.hurtV = this.whiteout = this.focusV = 0;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
     this.quiet = false;
     this.state = 'title'; this.banner = null; this.pending = null; this.later = [];
@@ -56,10 +58,70 @@ SD.Game = {
     if (res.newBest) SD.store.set(key, R.score);
     const runs = SD.store.get('runs', 0); SD.store.set('runs', runs + 1);
     if (won && this.mode === 'story') SD.store.set(SD.beatKey(R.mapId), true);
+    // keep the night: always as the last run, and as a best when it beat the old one
+    const rep = SD.Replay.close(R, res); this.lastReplay = rep;
+    if (rep) { SD.Replay.save('last', rep); if (res.newBest) SD.Replay.save('best.' + key, rep, 'BEST'); }
+    res.replay = !!rep;
     this.lastResult = res;
     this.state = won ? 'victory' : 'over';
     SD.UI.openEnd && SD.UI.openEnd(this, res);
     SD.audio.music(won ? 'title' : null);
+  },
+
+  /* ------------------------------------------------------------------ replays */
+  // watch a replay: o.attract for the title's demo (any input ends it), o.from is where Back goes
+  watch(rep, o) {
+    o = o || {};
+    let P; try { P = SD.Replay.player(rep); } catch (e) { SD.UI.toast && SD.UI.toast(e.message, 'r'); return false; }
+    this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.quiet = false; this.hurtV = 0; this.whiteout = 0;
+    this.replay = { P, rep, speed: 1, paused: false, attract: !!o.attract, from: o.from || 'title', acc: 0, endT: 0, shopsSeen: 0, skipTo: 0 };
+    this.run = P.R; this.mode = rep.mode; SD.input.coop = false;
+    SD.bus.emit('phase', P.R.phase, P.R);
+    const p = P.R.p; this.cx = p.x; this.cy = p.y;
+    this.state = 'replay';
+    if (SD.audio.ctx) SD.audio.music(P.R.map.music(P.R));
+    return true;
+  },
+  endReplay() {
+    const X = this.replay; if (!X) return this.toTitle();
+    const from = X.from; this.toTitle();
+    if (from === 'replays' && SD.UI.openReplays) SD.UI.openReplays(this);
+  },
+  SPEEDS: [0.25, 0.5, 1, 2, 4, 8],
+  stepReplay(dt, inp) {
+    const G = this, X = G.replay, P = X.P, A = SD.audio, M = SD.input.mouse;
+    if (X.attract) {
+      const touched = inp.any || inp.confirm || inp.pause || Math.abs(inp.mx) + Math.abs(inp.my) > 0.3 || M.down || M.moved;
+      M.moved = false;
+      if (touched || P.done) { G.toTitle(); return; }
+    } else {
+      if (inp.back || inp.pause) { A.play('select'); G.endReplay(); return; }
+      if (P.done) { X.endT += dt; if (inp.confirm && X.endT > 0.4) { A.play('select'); G.watch(X.rep, { from: X.from }); } return; }
+      if (inp.confirm || inp.dash) { X.paused = !X.paused; A.play('blip'); }
+      const i = G.SPEEDS.indexOf(X.speed);
+      if (inp.right && i < G.SPEEDS.length - 1) { X.speed = G.SPEEDS[i + 1]; A.play('blip'); }
+      if (inp.left && i > 0) { X.speed = G.SPEEDS[i - 1]; A.play('blip'); }
+      if (inp.down && !X.skipTo) { X.skipTo = P.R.wave + 1; X.paused = false; }
+    }
+    if (X.paused) return;
+    const R = P.R;
+    if (X.skipTo) {
+      // fast-forward in slices so the frame never stalls; quiet, then pick the music back up
+      G.quiet = true;
+      const hit = P.skip(1800, r => r.wave >= X.skipTo && r.phase !== 'shop');
+      G.quiet = false; G.banner = null;
+      if (hit || P.done) { X.skipTo = 0; G.cx = R.p.x; G.cy = R.p.y; G.acc = 0; if (A.ctx) A.music(R.map.music(R)); SD.bus.emit('phase', R.phase, R); }
+      return;
+    }
+    X.acc += dt * X.speed; let n = 0; const cap = 6 * Math.max(1, X.speed);
+    G.quiet = X.speed > 2;
+    while (X.acc >= SD.DT && n < cap && !P.done) { P.advance(); G.updateCamera(SD.DT); X.acc -= SD.DT; n++; }
+    G.quiet = false;
+    if (n >= cap) X.acc = 0;
+    if (P.shops.length > X.shopsSeen) {
+      const s = P.shops[P.shops.length - 1]; X.shopsSeen = P.shops.length;
+      G.say('THE LAST CHANCE SALOON', s.bought.length ? 'BOUGHT ' + s.bought.slice(0, 4).map(b => b.name).join(', ') + (s.bought.length > 4 ? ' AND ' + (s.bought.length - 4) + ' MORE' : '') : 'BOUGHT NOTHING', { color: 'o', dur: 2.4, big: false });
+    }
   },
 
   /* ------------------------------------------------------------------ loop */
@@ -80,15 +142,22 @@ SD.Game = {
         if (G.carry) inp = G.mergePresses(G.carry, inp);
         if (inp2 && G.carry2) inp2 = G.mergePresses(G.carry2, inp2);
         G.acc += dt; let first = true, n = 0;
-        while (G.acc >= SD.DT && n < 6) { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
+        // stop the moment a step opens the saloon: a step taken after it would be stamped past the visit and break the replay
+        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
         G.carry = n === 0 ? inp : null; G.carry2 = n === 0 ? inp2 : null;
         if (n >= 6) G.acc = 0;
       }
+    } else if (G.state === 'replay') {
+      G.stepReplay(dt, inp, inp2);
     } else if (G.state !== 'boot') {
       // either of the posse can work the menus (pause, the saloon, the end screen)
       if (inp2) { inp = Object.assign({}, inp); for (const k of ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause', 'any']) inp[k] = inp[k] || inp2[k]; }
+      // left alone on the title, the game plays a demo night
+      const M = SD.input.mouse, moved = M.moved || M.down || inp.any || inp.up || inp.down || inp.left || inp.right || inp.confirm || inp.back || Math.abs(inp.mx) + Math.abs(inp.my) > 0.3;
+      G.idle = G.state === 'title' && SD.UI.screen === 'title' && !moved ? G.idle + dt : 0;
       SD.UI.update(G, inp, dt);
       if (G.run && G.state !== 'shop') G.updateCamera(dt);
+      if (G.idle > G.ATTRACT && SD.DEMOS && SD.DEMOS.length) { const d = SD.DEMOS[G.demoN++ % SD.DEMOS.length]; G.idle = 0; G.watch(d, { attract: true }); }
     }
     // timers
     for (const L of G.later) { L.t -= dt; if (L.t <= 0) { L.done = true; L.fn(); } }
@@ -113,6 +182,7 @@ SD.Game = {
     h.slot = 0; h.swap = 0; h.tap = null;
     return h;
   },
+  ATTRACT: 40,               // seconds on the title before the demo plays
   after(t, fn) { this.later.push({ t, fn }); },
   say(title, sub, o) {
     o = o || {};
@@ -138,11 +208,11 @@ SD.Game = {
         G.say(R.mode !== 'endless' && R.wave >= 10 ? 'DAWN' : 'WAVE CLEARED', R.mode !== 'endless' && R.wave >= 10 ? R.map.dawnLine : R.map.shopLine, { color: 'g', dur: 2.4 });
         A.play('clear');
       } else if (ph === 'shop') {
-        G.state = 'shop'; SD.UI.openShop(G); A.music('saloon');
+        if (G.state !== 'replay') { G.state = 'shop'; SD.UI.openShop(G); A.music('saloon'); }   // a replay settles the saloon itself
       } else if (ph === 'victory') {
-        G.pending = { won: true, t: 2.2 }; G.whiteout = 1;
+        if (G.state !== 'replay') G.pending = { won: true, t: 2.2 }; G.whiteout = 1;
       } else if (ph === 'dead') {
-        G.pending = { won: false, t: 2.6 }; A.stopMusic();
+        if (G.state !== 'replay') G.pending = { won: false, t: 2.6 }; A.stopMusic();
         G.say('SHOT DEAD', SD.fmtClock(R.clock) + '  //  WAVE ' + R.wave, { color: 'r', dur: 3 });
       } else if (ph === 'rift') {
         A.music(null); A.stopMusic();
@@ -220,7 +290,8 @@ SD.Game = {
     if (G.state === 'boot') return;
     if (G.state === 'shop') { SD.UI.drawShop(G); SD.UI.drawOverlay(G); return; }
     if (G.run) G.drawWorld(G.run);
-    if (G.state === 'play' || G.state === 'pause') SD.UI.hud(G, G.run);
+    if (G.state === 'play' || G.state === 'pause' || G.state === 'replay') SD.UI.hud(G, G.run);
+    if (G.state === 'replay') SD.UI.drawReplay(G);
     if (G.state === 'title') SD.UI.drawTitle(G);
     else if (G.state === 'pause') SD.UI.drawPause(G);
     else if (G.state === 'over' || G.state === 'victory') SD.UI.drawEnd(G);

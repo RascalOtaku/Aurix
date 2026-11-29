@@ -4,6 +4,7 @@
 
 SD.UI = {
   screen: 'title', sel: 0, hits: [], prevDown: false, shopSel: 0, shopMsg: null, quip: 0, endSel: 0, pauseSel: 0, big: {},
+  repSel: 0, repAct: 0, msg: null,
 
   /* ------------------------------------------------------------------ shared */
   openTitle() { this.screen = 'title'; this.sel = 2; }, // rows 0 and 1 pick the map and the posse; Enter on arrival still starts the story
@@ -28,6 +29,12 @@ SD.UI = {
     return { hover, hit, click: click || !!inp.tap };
   },
   hitbox(x, y, w, h, i) { this.hits.push({ x, y, w, h, i }); },
+  toast(text, color) { this.msg = { text, color: color || 'g', t: SD.Game.t }; },
+  drawToast(G, y) {
+    const m = this.msg; if (!m) return;
+    const age = G.t - m.t; if (age > 3.5) { this.msg = null; return; }
+    SD.R.text(m.text, SD.W / 2, y, { align: 'center', color: m.color, alpha: Math.min(1, (3.5 - age) * 2) });
+  },
 
   update(G, inp) {
     const st = G.state;
@@ -69,11 +76,13 @@ SD.UI = {
       { label: 'STORY: SURVIVE TO DAWN', act: 'story', right: best(bk('story')) ? 'BEST ' + best(bk('story')) : '' },
       { label: 'ENDLESS NIGHT', act: 'endless', right: best(bk('endless')) ? 'BEST ' + best(bk('endless')) : '' },
       { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
+      { label: 'REPLAYS', act: 'replays', right: (n => n ? n + ' SAVED' : '')(SD.Replay.list().length) },
       { label: 'CONTROLS', act: 'controls' },
       { label: 'CREDITS', act: 'credits' },
     ];
   },
   updateTitle(G, inp) {
+    if (this.screen === 'replays') return this.updateReplays(G, inp);
     if (this.screen !== 'title') {
       const pt = this.pointer(inp);
       if (inp.back || inp.confirm || pt.click) { this.screen = 'title'; SD.audio.play('select'); }
@@ -92,6 +101,7 @@ SD.UI = {
       SD.audio.unlock();
       const a = items[go].act; SD.audio.play('select');
       if (a === 'controls' || a === 'credits') { this.screen = a; return; }
+      if (a === 'replays') { this.openReplays(G); return; }
       if (a === 'map') { this.pickMap(G, 1); return; }
       if (a === 'players') { G.setPlayers(3 - G.players); return; }
       G.start(a);
@@ -107,6 +117,7 @@ SD.UI = {
     this.shade(0.45);
     // letterbox bars
     R.rect(0, 0, SD.W, 26, '#000', 0.7); R.rect(0, SD.H - 26, SD.W, 26, '#000', 0.7);
+    if (this.screen === 'replays') return this.drawReplays(G);
     if (this.screen === 'controls') return this.drawControls();
     if (this.screen === 'credits') return this.drawCredits();
     const t = G.t;
@@ -115,8 +126,8 @@ SD.UI = {
     this.bigText('SUNDOWN', SD.W / 2, 56, 'o', 3, 'center');
     const m = SD.map(G.mapId);
     R.text(m.blurb, SD.W / 2, 122, { align: 'center', color: m.era === '2089' ? 'c' : 'd' });
-    R.panel(SD.W / 2 - 150, 138, 300, 128, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
-    this.list(this.titleItems(), this.sel, SD.W / 2 - 132, 146, { w: 276, lh: 17 });
+    R.panel(SD.W / 2 - 150, 136, 300, 132, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
+    this.list(this.titleItems(), this.sel, SD.W / 2 - 132, 144, { w: 276, lh: 15 });
     const tip = G.players === 2 && this.sel <= 1 ? 'P1: KEYBOARD AND MOUSE (OR THE FIRST PAD)   P2: A CONTROLLER' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
     R.text(tip, SD.W / 2, 274, { align: 'center', color: G.players === 2 && this.sel <= 1 ? 'c' : 'd' });
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
@@ -125,6 +136,7 @@ SD.UI = {
     const dawns = SD.MAP_ORDER.filter(id => SD.store.get(SD.beatKey(id), false)).length;
     if (dawns) R.text('DAWN REACHED ' + dawns + '/' + SD.MAP_ORDER.length, 6, SD.H - 18, { color: 'g' });
     if (((t * 2) | 0) % 2 && !SD.audio.on) R.text('PRESS ANY KEY FOR SOUND', SD.W / 2, 290, { align: 'center', color: 'y' });
+    this.drawToast(G, 306);
   },
   drawControls() {
     const R = SD.R;
@@ -153,6 +165,104 @@ SD.UI = {
     ];
     lines.forEach((l, i) => R.text(l[0], SD.W / 2, 80 + i * 16, { align: 'center', color: l[1] }));
     R.text('BACK', SD.W / 2, SD.H - 18, { align: 'center', color: 'y' }); this.hitbox(0, 0, SD.W, SD.H, 0);
+  },
+
+  /* ------------------------------------------------------------------ replays */
+  openReplays() { this.screen = 'replays'; this.repSel = 0; this.repAct = 0; this.prevDown = SD.input.mouse.down; },
+  // rows: every saved replay, then load a file, then back. Each saved row has three actions.
+  replayRows() {
+    const rows = SD.Replay.list().map(e => ({ e }));
+    rows.push({ load: true }, { back: true });
+    return rows;
+  },
+  REP_ACTS: ['WATCH', 'SAVE FILE', 'DELETE'],
+  updateReplays(G, inp) {
+    const rows = this.replayRows();
+    this.repSel = Math.min(this.repSel, rows.length - 1);
+    this.repSel = this.nav(inp, rows.length, this.repSel);
+    if (inp.left) { this.repAct = (this.repAct + 2) % 3; SD.audio.play('blip', 0.5); }
+    if (inp.right) { this.repAct = (this.repAct + 1) % 3; SD.audio.play('blip', 0.5); }
+    if (inp.back) { this.screen = 'title'; SD.audio.play('select'); return; }
+    const pt = this.pointer(inp);
+    if (pt.hover >= 0) { const h = this.hits[pt.hover]; if (h.i < 100) this.repSel = h.i; else this.repAct = h.i - 100; }
+    let go = -1, act = this.repAct;
+    if (pt.click) { if (pt.hit >= 0) { const h = this.hits[pt.hit]; if (h.i < 100) { go = h.i; act = 0; this.repSel = go; } else { go = this.repSel; act = this.repAct = h.i - 100; } } }
+    else if (inp.confirm) go = this.repSel;
+    if (go < 0) return;
+    const row = rows[go]; SD.audio.unlock(); SD.audio.play('select');
+    if (row.back) { this.screen = 'title'; return; }
+    if (row.load) {
+      SD.Replay.pick((rep, why) => { if (rep && !why) G.watch(rep, { from: 'replays' }); else this.toast(why || 'NOT A SUNDOWN REPLAY', 'r'); });
+      return;
+    }
+    const rep = SD.Replay.load(row.e.slot);
+    if (!rep) { this.toast('THAT REPLAY IS GONE', 'r'); SD.Replay.remove(row.e.slot); return; }
+    if (act === 0) { const why = SD.Replay.problem(rep); if (why) this.toast(why, 'r'); else G.watch(rep, { from: 'replays' }); }
+    else if (act === 1) this.toast(SD.Replay.download(rep) ? 'SAVED ' + SD.Replay.fileName(rep).toUpperCase() : 'SAVING FILES DOES NOT WORK HERE', 'g');
+    else { SD.Replay.remove(row.e.slot); this.toast('DELETED', 'o'); this.repAct = 0; }
+  },
+  drawReplays(G) {
+    const R = SD.R; this.hits = [];
+    this.shade(0.55);
+    R.text('REPLAYS', SD.W / 2, 30, { align: 'center', scale: 2, color: 'y' });
+    R.text('EVERY NIGHT IS KEPT AS ITS INPUTS. WATCH ONE BACK, OR SAVE IT TO A FILE AND SEND IT TO A FRIEND.', SD.W / 2, 54, { align: 'center', color: 'd' });
+    const rows = this.replayRows(), X = 40, Y = 72, Wd = SD.W - 80, lh = 17, show = 11;
+    R.panel(X - 10, Y - 8, Wd + 20, show * lh + 12, { corner: '#ffd166', alpha: 0.85 });
+    const top = SD.clamp(this.repSel - show + 1, 0, Math.max(0, rows.length - show));
+    if (rows.length === 2) R.text('NOTHING SAVED YET. FINISH A NIGHT AND IT SHOWS UP HERE.', X + 4, Y + 3 * lh, { color: 'd' });
+    rows.slice(top, top + show).forEach((r, k) => {
+      const i = top + k, y = Y + k * lh, on = i === this.repSel;
+      if (on) R.rect(X - 4, y - 3, Wd + 8, lh - 1, '#ffd166', 0.14);
+      this.hitbox(X - 4, y - 3, Wd + 8, lh - 1, i);
+      if (r.load) { R.text((on ? '> ' : '  ') + 'LOAD A REPLAY FILE (OR DROP ONE ON THE GAME)', X, y, { color: on ? 'y' : 'c' }); return; }
+      if (r.back) { R.text((on ? '> ' : '  ') + 'BACK', X, y, { color: on ? 'y' : 'w' }); return; }
+      const e = r.e, d = new Date(e.date);
+      R.text((on ? '> ' : '  ') + SD.Replay.describe(e), X, y, { color: on ? 'y' : 'w' });
+      R.text((e.won ? 'DAWN  ' : 'WAVE ' + e.wave + '  ') + e.score, X + Wd - 96, y, { align: 'right', color: e.won ? 'g' : 'd' });
+      R.text((d.getMonth() + 1) + '/' + d.getDate(), X + Wd, y, { align: 'right', color: 'd' });
+    });
+    const cur = rows[this.repSel];
+    if (cur && cur.e) {
+      const bw = 110, gap = 10, x0 = SD.W / 2 - (3 * bw + 2 * gap) / 2, y = Y + show * lh + 14;
+      this.REP_ACTS.forEach((a, i) => {
+        const x = x0 + i * (bw + gap), on = i === this.repAct;
+        R.panel(x, y, bw, 20, { edge: on ? (i === 2 ? '#ff4d4d' : '#ffd166') : '#7a5530' });
+        R.text(a, x + bw / 2, y + 6, { align: 'center', color: on ? (i === 2 ? 'r' : 'y') : 'w' });
+        this.hitbox(x, y, bw, 20, 100 + i);
+      });
+    }
+    R.text('UP/DOWN PICK  //  LEFT/RIGHT ACTION  //  ENTER DO IT  //  ESC BACK', SD.W / 2, SD.H - 30, { align: 'center', color: 'd' });
+    this.drawToast(G, SD.H - 16);
+  },
+  // the strip along the bottom while a replay plays, and the card at its end
+  drawReplay(G) {
+    const R = SD.R, X = G.replay; if (!X) return;
+    const P = X.P, Run = P.R, rep = X.rep, t = G.t, y = SD.H - 30, x = 214, w = SD.W - 428;   // between the gun panels and their slot numbers
+    R.panel(x, y - 4, w, 30, { alpha: 0.7, edge: X.attract ? '#ff3ec8' : '#3ff0ff' });
+    R.text(X.attract ? 'DEMO' : 'REPLAY', x + 6, y + 1, { color: X.attract ? 'm' : 'c' });
+    R.text(P.done ? 'END' : X.skipTo ? 'TO WAVE ' + X.skipTo : X.paused ? 'PAUSED' : X.speed + 'X', x + w - 6, y + 1, { align: 'right', color: X.paused || X.skipTo ? 'y' : 'w' });
+    R.bar(x + 6, y + 14, w - 12, 4, P.progress(), X.attract ? '#ff3ec8' : '#3ff0ff', '#0e2228');
+    const info = SD.map(rep.map).name + (rep.players === 2 ? ' POSSE' : '') + ' ' + (rep.mode === 'daily' ? 'DAILY RIDE' : rep.mode.toUpperCase()) + (P.drift != null ? '  //  OUT OF STEP' : '');
+    if (X.attract) { if (((t * 1.5) | 0) % 2) R.text('PRESS ANY KEY', SD.W / 2, 92, { align: 'center', scale: 2, color: 'y' }); R.text(info, SD.W / 2, y - 14, { align: 'center', color: 'd' }); return; }
+    if (!P.done) {
+      const hint = Run.steps < 300 || X.paused;   // the controls show at the start and while paused; the rest of the time, what this is
+      R.text(hint ? 'SPACE PAUSE  //  LEFT/RIGHT SPEED  //  DOWN NEXT WAVE  //  ESC BACK' : info, SD.W / 2, y - 14, { align: 'center', color: P.drift != null && !hint ? 'o' : 'd', alpha: 0.85 });
+      return;
+    }
+    // the end of the tape
+    const ok = P.verified && Run.score === rep.result.score;
+    this.shade(0.5);
+    R.panel(SD.W / 2 - 170, 110, 340, 116, { corner: ok ? '#7dff8a' : '#ff9a3c' });
+    R.text('END OF REPLAY', SD.W / 2, 122, { align: 'center', scale: 2, color: 'y' });
+    R.text((Run.won ? 'DAWN' : 'WAVE ' + Run.wave) + '  //  SCORE ' + Run.score + '  //  ' + Run.kills + ' DOWN', SD.W / 2, 150, { align: 'center', color: 'w' });
+    if (ok) R.text('VERIFIED: IT PLAYED BACK EXACTLY AS IT WAS RIDDEN', SD.W / 2, 172, { align: 'center', color: 'g' });
+    else if (!rep.result.full) R.text('THIS NIGHT WAS CUT SHORT, SO THERE IS NO SCORE TO CHECK', SD.W / 2, 172, { align: 'center', color: 'd' });
+    else {
+      const sec = Math.floor((P.drift || 0) / 60);
+      R.text('OUT OF STEP AFTER ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ' OF PLAY: THE SCORE IS NOT CONFIRMED', SD.W / 2, 166, { align: 'center', color: 'o' });
+      R.text('(RECORDED ON ANOTHER BROWSER OR AN OLDER BUILD)', SD.W / 2, 178, { align: 'center', color: 'd' });
+    }
+    R.text('ENTER WATCH AGAIN  //  ESC BACK', SD.W / 2, 204, { align: 'center', color: 'y' });
   },
 
   /* ------------------------------------------------------------------ pause */
@@ -278,14 +388,22 @@ SD.UI = {
   },
 
   /* ------------------------------------------------------------------ end screens */
+  endItems(G) {
+    const has = !!G.lastReplay;
+    return [{ label: 'RIDE AGAIN', act: 'again' }, { label: 'WATCH IT BACK', act: 'watch', disabled: !has }, { label: 'SAVE REPLAY', act: 'save', disabled: !has }, { label: 'TITLE', act: 'title' }];
+  },
   updateEnd(G, inp) {
-    const items = [{ act: 'again' }, { act: 'title' }];
-    if (inp.left || inp.up) this.endSel = 0; if (inp.right || inp.down) this.endSel = 1;
+    const items = this.endItems(G), n = items.length;
+    if (inp.left || inp.up) this.endSel = (this.endSel - 1 + n) % n; if (inp.right || inp.down) this.endSel = (this.endSel + 1) % n;
     const pt = this.pointer(inp); if (pt.hover >= 0) this.endSel = this.hits[pt.hover].i;
     let go = -1; if (pt.click) { if (pt.hit >= 0) go = this.hits[pt.hit].i; } else if (inp.confirm) go = this.endSel;
     if (go < 0) return;
+    const it = items[go]; if (it.disabled) { SD.audio.play('deny'); return; }
     SD.audio.play('select');
-    if (items[go].act === 'again') G.start(G.mode); else G.toTitle();
+    if (it.act === 'again') G.start(G.mode);
+    else if (it.act === 'watch') G.watch(G.lastReplay, { from: 'end' });
+    else if (it.act === 'save') this.toast(SD.Replay.download(G.lastReplay) ? 'SAVED ' + SD.Replay.fileName(G.lastReplay).toUpperCase() : 'SAVING FILES DOES NOT WORK HERE', 'g');
+    else G.toTitle();
   },
   drawEnd(G) {
     const R = SD.R, r = G.lastResult; this.hits = [];
@@ -298,13 +416,14 @@ SD.UI = {
     const st = [['SCORE', r.score + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? 'y' : 'w'], ['BEST', r.best, 'd'], ['WAVES', r.wave, 'w'], ['OUTLAWS DOWN', r.kills, 'w'],
       ['BEST COMBO', 'x' + r.bestCombo, 'w'], ['ACCURACY', r.acc + '%', 'w'], ['BOUNTY EARNED', SD.fmtMoney(r.bounty), 'y']];
     st.forEach((s, i) => { const y = 126 + i * 16; R.text(s[0], SD.W / 2 - 124, y, { color: 'd' }); R.text(String(s[1]), SD.W / 2 + 124, y, { align: 'right', color: s[2] }); });
-    const opts = ['RIDE AGAIN', 'TITLE'];
+    const opts = this.endItems(G), bw = 124, gap = 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
     opts.forEach((o, i) => {
-      const x = SD.W / 2 + (i ? 20 : -150), y = 268, on = i === this.endSel;
-      R.panel(x, y, 130, 22, { edge: on ? '#ffd166' : '#7a5530' });
-      R.text(o, x + 65, y + 7, { align: 'center', color: on ? 'y' : 'w' });
-      this.hitbox(x, y, 130, 22, i);
+      const x = x0 + i * (bw + gap), y = 268, on = i === this.endSel;
+      R.panel(x, y, bw, 22, { edge: on ? '#ffd166' : '#7a5530' });
+      R.text(o.label, x + bw / 2, y + 7, { align: 'center', color: o.disabled ? 'd' : on ? 'y' : 'w' });
+      this.hitbox(x, y, bw, 22, i);
     });
+    this.drawToast(G, 300);
   },
 
   /* ------------------------------------------------------------------ HUD */
@@ -380,7 +499,7 @@ SD.UI = {
     if (G.hurtV > 0) { const a = G.hurtV * 0.5; R.rect(0, 0, SD.W, 14, '#ff1a1a', a); R.rect(0, SD.H - 14, SD.W, 14, '#ff1a1a', a); R.rect(0, 0, 14, SD.H, '#ff1a1a', a); R.rect(SD.W - 14, 0, 14, SD.H, '#ff1a1a', a); }
     if (G.focusV > 0) { const a = G.focusV * 0.25; R.rect(0, 0, SD.W, 22, '#3ff0ff', a * 0.6); R.rect(0, SD.H - 22, SD.W, 22, '#3ff0ff', a * 0.6); R.rect(0, 0, SD.W, SD.H, '#103040', a * 0.5); }
     const B = G.banner;
-    if (B && (G.state === 'play' || G.state === 'pause')) {
+    if (B && (G.state === 'play' || G.state === 'pause' || G.state === 'replay')) {
       const a = Math.min(1, B.t * 4, (B.dur - B.t) * 3);
       const slide = Math.round((1 - SD.ease.out(Math.min(1, B.t * 3))) * 30);
       R.rect(0, 112, SD.W, 52, '#000', 0.45 * a);

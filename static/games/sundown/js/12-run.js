@@ -20,17 +20,27 @@ SD.Run = function (opts) {
   R.score = 0; R.combo = 0; R.comboT = 0; R.kills = 0; R.shots = 0; R.hits = 0; R.bestCombo = 0; R.dmgTaken = 0;
   R.boss = null; R.banner = null; R.dead = false; R.won = false;
   R.stats = { waves: 0, bounty: 0, crits: 0, dynamite: 0, rift: false };
+  R.steps = 0;                              // sim steps taken; a replay is the inputs for each of them
   R.players = [];
   for (let i = 0; i < R.np; i++) R.players.push(R.makePlayer(i));
   R.p = R.players[0];                       // the active player: whoever is acting, or being shot at, right now
   for (const q of R.players) for (const k of SD.WEAPON_ORDER) q.ammo[k] = R.magSize(k);
   R.nextWave();
+  // every run records itself: canonical inputs per step plus what was bought at the saloon
+  R.rec = opts.record !== false && SD.Replay ? SD.Replay.recorder(R, opts) : null;
 };
 /* how a posse of two is balanced: more of them, a little tougher, hitting harder, bosses much tougher;
    bounty is thinner, and a round at the saloon costs more since it outfits both of you */
 SD.POSSE = { count: 1.8, cap: 1.5, hp: 1.2, boss: 1.9, price: 1.6, bounty: 0.8, dmg: 1.15 };
 SD.Run.REVIVE = 2.5;                        // seconds standing over a downed partner to get them up
 SD.Run.LEASH = { x: 540, y: 270 };          // how far apart the posse can get and both stay on one screen
+/* Inputs are made canonical before the sim sees them: the aim becomes one of 4096 angles, the stick
+   one of 255 steps, the dynamite throw a whole number of pixels. Live play and a replay then feed
+   the sim exactly the same numbers, and the screen camera never reaches into the simulation. */
+SD.Run.AIM_STEPS = 4096;
+SD.Run.aimIdx = a => { const n = SD.Run.AIM_STEPS, i = Math.round(a / (2 * Math.PI) * n) % n; return i < 0 ? i + n : i; };
+SD.Run.aimAng = i => (i < SD.Run.AIM_STEPS / 2 ? i : i - SD.Run.AIM_STEPS) * 2 * Math.PI / SD.Run.AIM_STEPS;
+SD.Run.qStick = v => Math.round(SD.clamp(+v || 0, -1, 1) * 127) / 127;
 
 SD.Run.prototype = {
   emit(ev, a, b, c) { SD.bus.emit(ev, a, b, c); },
@@ -95,11 +105,29 @@ SD.Run.prototype = {
   waveCap() { const c = this.waveDef.cap; return this.np > 1 ? Math.round(c * SD.POSSE.cap) : c; },
 
   /* ===================================================================== step */
+  // one input snapshot in canonical form for gunslinger q (see SD.Run.AIM_STEPS); idempotent
+  canon(inp, q) {
+    inp = inp || SD.blankInput();
+    const c = { mx: SD.Run.qStick(inp.mx), my: SD.Run.qStick(inp.my), aimAngle: null, aimDist: null,
+      fire: !!inp.fire, alt: !!inp.alt, focus: !!inp.focus, reload: !!inp.reload, dyn: !!inp.dyn, dash: !!inp.dash,
+      interact: !!inp.interact, autoFire: !!inp.autoFire, slot: SD.clamp(inp.slot | 0, 0, 7), swap: Math.sign(inp.swap | 0) };
+    let a = null;
+    if (inp.aimScreen) {
+      const cam = SD.R.cam, wx = inp.aimScreen.x + cam.x, wy = inp.aimScreen.y + cam.y;
+      a = SD.ang(q.x, q.y - 20, wx, wy); c.aimDist = Math.round(Math.min(220, SD.dist(q.x, q.y, wx, wy)));
+    } else if (inp.aimVec) a = Math.atan2(inp.aimVec.y, inp.aimVec.x);
+    else if (inp.aimAngle != null) a = inp.aimAngle;
+    if (a != null && isFinite(a)) c.aimAngle = SD.Run.aimAng(SD.Run.aimIdx(a));
+    if (inp.aimDist != null && c.aimDist == null) c.aimDist = SD.clamp(Math.round(inp.aimDist), 0, 220);
+    return c;
+  },
   step(inp, inp2) {
     const R = this, dt0 = SD.DT;
+    const inps = [R.canon(inp, R.players[0]), R.np > 1 ? R.canon(inp2, R.players[1]) : SD.blankInput()];
+    if (R.rec) R.rec.push(R, inps);
+    R.steps++;
     R.phaseT += dt0;
     if (R.hitstop > 0) { R.hitstop -= dt0; R.updateCosmetic(dt0 * 0.2); return; }
-    const inps = [inp, inp2 || SD.blankInput()];
     // focus slows the world; whoever is focusing is slowed a little less. Either of the posse can call it.
     const was = R.anyFocus(), fight = R.phase === 'wave' || R.phase === 'boss';
     for (const q of R.players) {
@@ -199,15 +227,13 @@ SD.Run.prototype = {
     R.setPhase('clear');
     for (const q of R.players) if (q.down) R.getUp(q, 30);   // after the phase changes, so the clear banner is the one that shows
   },
-  leaveShop() { this.nextWave(); },
+  leaveShop() { if (this.rec) this.rec.event(this, 'leave'); this.nextWave(); },
 
   /* ===================================================================== player */
   updatePlayer(inp, dt) {
     const R = this, p = R.p, W = R.world;
     // aim
-    if (inp.aimScreen) { const wx = inp.aimScreen.x + SD.R.cam.x, wy = inp.aimScreen.y + SD.R.cam.y; p.aim = SD.ang(p.x, p.y - 20, wx, wy); }
-    else if (inp.aimVec) p.aim = Math.atan2(inp.aimVec.y, inp.aimVec.x);
-    else if (inp.aimAngle != null) p.aim = inp.aimAngle;
+    if (inp.aimAngle != null) p.aim = inp.aimAngle;   // canonical input: step() resolved mouse and stick aim already
     else if (Math.hypot(inp.mx, inp.my) > 0.2 && !inp.fire) p.aim = Math.atan2(inp.my, inp.mx);
     // weapon swap
     if (inp.slot) { const k = SD.WEAPON_ORDER[inp.slot - 1]; if (k && p.weapons[k]) R.switchTo(k); }
@@ -246,7 +272,7 @@ SD.Run.prototype = {
     // dynamite
     if (inp.dyn && p.dynamite > 0) {
       p.dynamite--; R.stats.dynamite++;
-      const dist = inp.aimScreen ? Math.min(220, SD.dist(p.x, p.y, inp.aimScreen.x + SD.R.cam.x, inp.aimScreen.y + SD.R.cam.y)) : 170;
+      const dist = inp.aimDist != null ? inp.aimDist : 170;
       R.throwBomb(p.x, p.y, p.aim, dist, 'p', { pi: p.idx });
     }
   },
@@ -565,6 +591,7 @@ SD.Run.prototype = {
   buy(item) {
     const R = this, p = R.p, why = R.canBuy(item);
     if (why) { R.emit('deny', why); return false; }
+    if (R.rec) R.rec.event(R, 'buy', item.id);
     p.money -= R.shopPrice(item);
     // one purse, one round for the whole posse: what you buy, everyone gets
     const all = R.players;
