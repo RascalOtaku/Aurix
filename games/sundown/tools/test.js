@@ -463,6 +463,25 @@ function stateHash(R) {
     G.setPlayers(1); G.setMap('sundown'); G.toTitle();
   });
 
+  await test('posse details: contact hurts whoever is touched, spawns keep clear of both, the camera keeps both in view, the boss banner pays what the purse gets', () => {
+    const R = new SD.Run({ mode: 'story', seed: 41, players: 2 }); R.phase = 'wave'; R.queue = []; R.spawnT = 1e9; R.enemies.length = 0;
+    const [a, b] = R.players; a.x = 300; a.y = 300; b.x = 700; b.y = 300; a.inv = b.inv = 0;
+    R.spawnEnemy('outlaw', 702, 300); const e = R.enemies[0]; e.spawnT = 0; e.tgt = a;   // chasing P1, standing on P2
+    const hp = b.hp; for (let i = 0; i < 30; i++) { e.x = 702; e.y = 300; b.inv = 0; R.updateEnemies(SD.DT); }
+    assert(b.hp < hp, 'P2 takes contact damage from an outlaw that is after P1');
+    for (let i = 0; i < 40; i++) { const sp = R.spawnPoint(false); assert(SD.dist(sp.x, sp.y, a.x, a.y) > 200 || SD.dist(sp.x, sp.y, b.x, b.y) > 200, 'a spawn far from at least one'); }
+    let near = 0; for (let i = 0; i < 60; i++) { const sp = R.spawnPoint(false); if (SD.dist(sp.x, sp.y, b.x, b.y) < 120) near++; } assert(near < 6, 'spawns mostly keep clear of P2 too: ' + near);
+    eq(R.bountyOf({ d: { bounty: 500 } }), 400); eq(new SD.Run({ mode: 'story', seed: 1 }).bountyOf({ d: { bounty: 500 } }), 500);
+    const G = SD.Game; G.setPlayers(2); G.start('story'); const Rg = G.run, [p, q] = Rg.players;
+    p.x = 400; p.y = 300; q.x = 930; q.y = 300; Rg.boss = { x: 1250, y: 300, dead: false }; Rg.phase = 'wave';
+    for (let i = 0; i < 300; i++) G.updateCamera(SD.DT);
+    for (const g of [p, q]) assert(Math.abs(g.x - G.cx) <= SD.W / 2 - 20, 'both on screen with a boss pulling the camera: ' + g.x + ' vs ' + G.cx.toFixed(0));
+    // a cleared wave gets a downed partner up after the phase has changed, so no "back up" banner
+    Rg.boss = null; Rg.enemies.length = 0; Rg.queue = []; Rg.bossPending = null; q.inv = 0; Rg.hurtPlayer(999, q.x, q.y, q); G.banner = null;
+    Rg.checkClear(); eq(Rg.phase, 'clear'); assert(!q.down, 'up again'); eq(G.banner && G.banner.title, 'WAVE CLEARED');
+    G.setPlayers(1); G.toTitle();
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);

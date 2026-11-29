@@ -119,7 +119,7 @@ SD.World.prototype = {
   lineClear(x0, y0, x1, y1) { return !this.hitProp(x0, y0, x1, y1); },
 
   /* ---------- spawns ---------- */
-  spawnPoint(rng, px, py, rift) {
+  spawnPoint(rng, px, py, rift, others) {   // others: more {x, y} to keep away from (the rest of a posse)
     const pts = this.map.spawns(this);
     let best = null;
     for (let tries = 0; tries < 24; tries++) {
@@ -128,7 +128,7 @@ SD.World.prototype = {
       this.pushOut(q);
       if (!this.reachable(q.x, q.y)) continue;       // never behind a fence or inside a prop
       best = q;
-      if (SD.dist(q.x, q.y, px, py) > 260) break;
+      if (SD.dist(q.x, q.y, px, py) > 260 && (!others || others.every(o => SD.dist(q.x, q.y, o.x, o.y) > 260))) break;
     }
     return best || { x: this.w - 30, y: (this.street.y0 + this.street.y1) / 2 };
   },
