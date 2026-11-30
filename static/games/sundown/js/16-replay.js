@@ -105,6 +105,9 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     this.enc = []; for (let i = 0; i < R.np; i++) this.enc.push(new Encoder());
     this.ev = []; this.checks = [];
     this.head = { map: R.mapId, mode: R.mode, seed: R.seed, players: R.np, daily: opts.daily || 0 };
+    // the rules ride along, so a poster or a custom night plays back under them even if the board changes
+    if (R.mut.length) this.head.mut = R.mut.slice();
+    if (R.contract) { this.head.contract = R.contract; this.head.goal = R.goal; }
   }
   Recorder.prototype.push = function (R, inps) {
     if (R.steps % CHECK_EVERY === 0) this.checks.push([R.steps, stateHash(R)]);
@@ -119,12 +122,20 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     close(R, res) {
       const rc = R.rec; if (!rc) return null;
       const h = rc.head;
-      return {
+      const out = {
         fmt: FMT, v: 1, sim: SD.SIMVER, game: SD.VERSION, map: h.map, mode: h.mode, seed: h.seed, players: h.players, daily: h.daily,
         date: Date.now(), steps: R.steps,
         result: { score: R.score, wave: R.wave, kills: R.kills, won: !!R.won, dead: !!R.dead, clock: Math.round(R.clock), time: Math.round(R.t), final: stateHash(R), full: !!res },
         checks: rc.checks.slice(), ev: rc.ev.slice(), st: rc.enc.map(e => e.done()),
       };
+      if (h.mut) out.mut = h.mut.slice();
+      if (h.contract) { out.contract = h.contract; out.goal = h.goal; }
+      return out;
+    },
+    // made before the daily ride had an ill wind (v1.4)? compares the version numbers, not the strings
+    windless(rep) {
+      const v = String(rep.game || '').split('.').map(n => parseInt(n, 10) || 0);
+      return !!rep.game && (v[0] < 1 || (v[0] === 1 && (v[1] || 0) < 4));
     },
     // is this a replay we can play here? returns null when fine, or why not, in a few words
     problem(rep) {
@@ -133,8 +144,13 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (!SD.MAPS[rep.map]) return 'UNKNOWN MAP';
       if (rep.st.length !== (rep.players === 2 ? 2 : 1) || rep.st.some(s => typeof s !== 'string')) return 'DAMAGED REPLAY';
       if (!Array.isArray(rep.checks) || !Array.isArray(rep.ev) || !rep.result || typeof rep.result !== 'object' || !(rep.steps >= 0) || typeof rep.seed !== 'number') return 'DAMAGED REPLAY';
-      // a daily night has to be ridden on that day's town and waves
-      if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed)) return 'NOT THAT DAY\'S TOWN';
+      if (rep.mut && (!Array.isArray(rep.mut) || SD.normMut(rep.mut).length !== rep.mut.length)) return 'RULES THIS VERSION DOES NOT KNOW';
+      const rules = (rep.mut || []).join('+');
+      // a daily night has to be ridden on that day's town and waves, under that day's ill wind;
+      // a daily recorded before v1.4 had no wind, and plays back as it was ridden
+      const wind = SD.Replay.windless(rep) ? '' : SD.dailyMut(rep.daily).join('+');
+      if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed || rules !== wind)) return 'NOT THAT DAY\'S TOWN';
+      if (rep.mode === 'contract' && !(rep.goal > 0)) return 'DAMAGED REPLAY';
       return null;
     },
 
@@ -142,7 +158,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
        drift is the step where the sim first disagreed with the recording, if it ever did. */
     player(rep) {
       const why = SD.Replay.problem(rep); if (why) throw new Error(why);
-      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false });
+      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal });
       const P = { rep, R, dec: rep.st.map(s => new Decoder(s)), ci: 0, ei: 0, drift: null, done: false, shops: [] };
       // a cut-off or edited stream ends playback as out of step instead of throwing out of the game loop
       P.advance = function () {
@@ -185,7 +201,11 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (!P.done) P.finish();
       const R = P.R;
       const r = rep.result, same = R.score === r.score && R.wave === r.wave && R.kills === r.kills && !!R.won === !!r.won;
-      return { verified: P.drift == null && same, drift: P.drift, score: R.score, wave: R.wave, kills: R.kills, won: !!R.won, steps: R.steps };
+      // a poster replay keeps the rules it was ridden under, so it still plays after the board is rebalanced;
+      // posterOk says whether those are the poster's rules today (what a leaderboard for that poster wants)
+      const C = rep.mode === 'contract' ? SD.contract(rep.contract) : null;
+      const posterOk = rep.mode !== 'contract' || !!(C && rep.goal === C.goal && rep.map === C.map && (rep.mut || []).join('+') === SD.normMut(C.mut).join('+'));
+      return { verified: P.drift == null && same, posterOk, drift: P.drift, score: R.score, wave: R.wave, kills: R.kills, won: !!R.won, steps: R.steps };
     },
 
     /* ------------------------------------------------------------------ keeping them */
@@ -198,7 +218,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const data = JSON.stringify(rep), key = 'replay.' + slot;
       if (data.length > SD.Replay.LIMIT) return false;   // too big on its own: refuse it before clearing room for it
       let idx = SD.Replay.index().filter(e => e.slot !== slot);
-      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date,
+      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date, contract: rep.contract || null, mut: rep.mut || [],
         score: rep.result.score, wave: rep.result.wave, won: rep.result.won, size: data.length };
       // make room: drop the oldest replays that are not a best (then any) until this one fits
       let total = idx.reduce((a, e) => a + (e.size || 0), 0) + data.length;
@@ -221,12 +241,14 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       SD.Replay._list = { raw, out }; return out.slice();
     },
     describe(e) {
-      const m = SD.map(e.map), mode = e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY';
+      const m = SD.map(e.map), C = e.contract && SD.contract(e.contract), n = (e.mut || []).length;
+      if (C) return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + 'POSTER: ' + C.tag + (e.players === 2 ? ' POSSE' : '');
+      const mode = (e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY') + (n && e.mode !== 'daily' ? ' +' + n + ' RULE' + (n > 1 ? 'S' : '') : '');
       return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + m.name + ' ' + mode + (e.players === 2 ? ' POSSE' : '');
     },
     fileName(rep) {
       const d = new Date(rep.date || Date.now()), pad = n => (n < 10 ? '0' : '') + n;
-      return 'sundown-' + rep.map + '-' + rep.mode + (rep.players === 2 ? '-posse' : '') + '-' + rep.result.score + '-' +
+      return 'sundown-' + rep.map + '-' + (rep.contract || rep.mode) + (rep.players === 2 ? '-posse' : '') + '-' + rep.result.score + '-' +
         d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.sdreplay';
     },
     parse(text) { try { const r = JSON.parse(text); return r && r.fmt === FMT ? r : null; } catch (e) { return null; } },

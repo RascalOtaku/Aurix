@@ -1,6 +1,7 @@
 // Balance report: the autoplayer plays many full story runs and prints how far it gets, where it
 // dies, and how much damage each wave deals. Pure simulation, no drawing, so it runs fast.
 //   node bot.js [runs=20] [mode=story] [skill=1] [map=sundown] [players=1]
+//   mode can carry rules: story+keg+glass, or be a wanted poster: contract:highnoon (its own map and rules)
 'use strict';
 const H = require('./harness');
 const { makeBrain } = require('./brain');
@@ -8,13 +9,16 @@ const { makeBrain } = require('./brain');
 async function main() {
   const runs = +(process.argv[2] || 20), mode = process.argv[3] || 'story', skill = process.argv[4] == null ? 1 : +process.argv[4], map = process.argv[5] || 'sundown', players = +(process.argv[6] || 1);
   const { SD } = await H.create({ load: false });
+  const [mode0, ...mut] = mode.split('+'), C = mode0.startsWith('contract:') ? SD.contract(mode0.slice(9)) : null;
+  if (mode0.startsWith('contract:') && !C) throw new Error('no such poster: ' + mode0);
+  const ro = C ? { mode: 'contract', contract: C.id, map: C.map } : { mode: mode0, mut, map };
   const waves = {}, deaths = {}, ends = [], stuck = [];
   const t0 = Date.now();
   for (let i = 0; i < runs; i++) {
-    const R = new SD.Run({ mode, seed: 1000 + i * 7919, map, players }), B = makeBrain(SD, { seed: i + 1, skill });
+    const R = new SD.Run(Object.assign({ seed: 1000 + i * 7919, players }, ro)), B = makeBrain(SD, { seed: i + 1, skill });
     const B2 = players > 1 ? makeBrain(SD, { seed: i + 501, skill, seat: 1 }) : null, hp = () => R.players.reduce((a, q) => a + q.hp, 0);
     let w = 0, hp0 = hp(), steps = 0, ws = 0, counted = 0, downs = 0, wasDown = 0;
-    const cap = 60 * 60 * (mode === 'endless' ? 40 : 25);
+    const cap = 60 * 60 * (mode0 === 'endless' ? 40 : 25);
     while (steps++ < cap && !R.dead && !R.won) {
       if (R.phase === 'shop') { B.shop(R); R.leaveShop(); }
       if (R.wave !== w) { w = R.wave; hp0 = hp(); ws = steps; }
@@ -32,6 +36,8 @@ async function main() {
   }
   const won = ends.filter(e => e.won).length, avg = k => (ends.reduce((a, e) => a + e[k], 0) / ends.length);
   console.log(`${runs} ${mode} runs on ${map} at skill ${skill}${players > 1 ? ', posse of two' : ''} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  if (C) { const sc = ends.map(e => e.score).sort((a, b) => a - b), q = f => sc[Math.min(sc.length - 1, Math.floor(f * sc.length))];
+    console.log(`poster ${C.id}: finished ${won}/${runs}; scores p25 ${q(0.25)} p50 ${q(0.5)} p75 ${q(0.75)} max ${sc[sc.length - 1]}; stars now at ${C.stars.join(' / ')}; won scores ${ends.filter(e => e.won).map(e => e.score).join(' ')}`); }
   console.log(`reached dawn: ${won}/${runs}   average wave ${avg('wave').toFixed(1)}   average score ${avg('score').toFixed(0)}   accuracy ${(avg('acc') * 100).toFixed(0)}%${players > 1 ? '   times knocked down per run ' + avg('downs').toFixed(1) : ''}`);
   if (stuck.length) console.log('timed out:', JSON.stringify(stuck));
   console.log('wave  cleared  avg-secs  avg-damage  avg-money-after  deaths-here');

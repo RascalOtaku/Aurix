@@ -467,10 +467,12 @@ function stateHash(R) {
   const clone = o => JSON.parse(JSON.stringify(o));
   const recordRun = (o) => {
     o = o || {};
-    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1 });
+    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1, mut: o.mut, contract: o.contract });
+    if (o.god) R.godMode = true;
     const B = makeBrain(SD, { seed: o.brain || 4, skill: o.skill == null ? 1 : o.skill }), B2 = makeBrain(SD, { seed: (o.brain || 4) + 1, skill: 1, seat: 1 });
     for (let i = 0; i < (o.secs || 120) * 60 && !R.dead && !R.won; i++) {
       if (R.phase === 'shop') { B.shop(R); R.leaveShop(); }
+      if (o.god) for (const q of R.players) if (!q.down) q.hp = Math.max(q.hp, 30);
       R.step(B.think(R), R.np > 1 ? B2.think(R) : null);
     }
     return { R, rep: SD.Replay.close(R, o.cut ? null : {}) };
@@ -573,7 +575,14 @@ function stateHash(R) {
     const won = clone(rep); won.result.won = !won.result.won; assert(!SD.Replay.verify(won).verified, 'a claimed dawn that never came');
     const kills = clone(rep); kills.result.kills += 5; assert(!SD.Replay.verify(kills).verified, 'claimed kills');
     const day = clone(rep); day.mode = 'daily'; day.daily = 20261129; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN");
-    day.seed = SD.dailySeed(new Date(2026, 10, 29)).seed; eq(SD.Replay.problem(day), null, 'the right seed for that day passes');
+    day.seed = SD.dailySeed(new Date(2026, 10, 29)).seed; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN", 'right seed, but no ill wind');
+    day.mut = SD.dailyMut(20261129); eq(SD.Replay.problem(day), null, 'that day\'s seed and wind pass');
+    const old = Object.assign(clone(day), { game: '1.3.0' }); delete old.mut; eq(SD.Replay.problem(old), null, 'a v1.3 daily had no wind and still plays');
+    eq(SD.Replay.problem(Object.assign(clone(old), { game: '1.10.0' })), "NOT THAT DAY'S TOWN", 'versions compare as numbers');
+    const p6 = recordRun({ mode: 'contract', contract: 'sixbullets', secs: 40, seed: 5 }).rep;
+    const pv = SD.Replay.verify(clone(p6)); assert(pv.verified && pv.posterOk, 'a poster under its own rules');
+    const off = SD.Replay.verify(Object.assign(clone(p6), { mut: [] })); assert(!off.posterOk, 'a poster with its rules taken off is not that poster');
+    eq(SD.Replay.problem(Object.assign(clone(p6), { goal: 0 })), 'DAMAGED REPLAY');
     // a replay too big to keep is refused without clearing out the others
     for (const k of Object.keys(env.store)) if (/^sundown\.(replay|replays)/.test(k)) delete env.store[k];
     SD.Replay.save('keep', clone(rep)); const lim = SD.Replay.LIMIT; SD.Replay.LIMIT = SD.Replay.size(rep) + 100;
@@ -669,6 +678,132 @@ function stateHash(R) {
     Rg.boss = null; Rg.enemies.length = 0; Rg.queue = []; Rg.bossPending = null; q.inv = 0; Rg.hurtPlayer(999, q.x, q.y, q); G.banner = null;
     Rg.checkClear(); eq(Rg.phase, 'clear'); assert(!q.down, 'up again'); eq(G.banner && G.banner.title, 'WAVE CLEARED');
     G.setPlayers(1); G.toTitle();
+  });
+
+  /* ------------------------------------------------------------------ the bounty board */
+  const fresh = (o) => { const R = new SD.Run(Object.assign({ mode: 'story', seed: 5 }, o)); R.phase = 'wave'; R.queue = []; R.spawnT = 1e9; R.enemies.length = 0; for (const q of R.players) q.inv = 0; return R; };
+  const item = id => SD.SHOP.find(s => s.id === id);
+
+  await test('night rules fold into one set of mods, and a night with none plays exactly as before', () => {
+    eq(SD.normMut(['keg', 'nope', 'glass', 'keg']).join(), 'glass,keg', 'known, ordered, once each');
+    const m0 = SD.mutMods([]); eq(m0.score, 1); eq(m0.hpMax, 100); eq(m0.bounty, 1); assert(!m0.noShop && !m0.keg);
+    const m = SD.mutMods(['glass', 'leadrain', 'bloodmoon']); eq(m.hpMax, 40); eq(m.bspeed, 1.33); eq(m.riftAt, 3); eq(m.score, Math.round(1.5 * 1.25 * 1.2 * 100) / 100);
+    for (const id of SD.MUT_ORDER) { const M = SD.MUTATORS[id]; assert(M.name && M.line && M.score >= 1, id); }
+    const a = autoplay(SD, new SD.Run({ mode: 'story', seed: 77 }), 60), b = autoplay(SD, new SD.Run({ mode: 'story', seed: 77, mut: [] }), 60);
+    eq(stateHash(a), stateHash(b), 'no rules = the old night, step for step');
+  });
+
+  await test('each rule does what it says: glass jaw, iron night, six-gun, gold rush, stampede, lead rain, high noon', () => {
+    let R = fresh({ mut: ['glass'] }); eq(R.p.maxHp, 40); eq(R.p.hp, 40); eq(R.canBuy(item('duster')), 'GLASS JAW');
+    R = fresh({ mut: ['iron'] }); R.p.hp = 50; eq(R.canBuy(item('whiskey')), 'IRON NIGHT');
+    const boss = R.spawnEnemy('reynolds', R.p.x + 200, R.p.y); R.killEnemy(boss, 0); assert(!R.pickups.some(k => k.kind === 'health'), 'no health from a boss on an iron night');
+    R = fresh({ mut: ['sixgun'] }); R.p.money = 999; eq(R.canBuy(item('coach')), 'SIX-GUN ONLY'); eq(R.shopPrice(item('hollow')), 25); eq(R.shopPrice(item('whiskey')), 15, 'whiskey is not revolver kit');
+    R = fresh({ mut: ['goldrush'] }); eq(R.bountyOf({ d: { bounty: 8 } }), 16); eq(R.shopPrice(item('whiskey')), 30);
+    const plain = new SD.Run({ mode: 'story', seed: 9 }), herd = new SD.Run({ mode: 'story', seed: 9, mut: ['stampede'] });
+    eq(herd.queue.length, Object.values(SD.WAVES[0].mix).reduce((a, n) => a + Math.round(n * 1.5), 0), 'half again as many');
+    assert(plain.queue.length < herd.queue.length);
+    R = fresh({ mut: ['stampede'] }); eq(Math.round(R.spawnEnemy('outlaw', 100, 100).hp), Math.round(55 * 0.67)); eq(R.spawnEnemy('reynolds', 100, 100).hp, 1800, 'bosses are not thinned');
+    R = fresh({ mut: ['leadrain'] }); const e = R.spawnEnemy('outlaw', 100, 100); R.enemyShoot(e, 0); eq(Math.round(Math.hypot(R.bullets[0].vx, R.bullets[0].vy)), Math.round(245 * 1.33));
+    R = fresh({ mut: ['noon'] }); R.p.focus = 100;
+    for (let i = 0; i < 10; i++) R.step(Object.assign(SD.blankInput(), { focus: true }));
+    assert(!R.anyFocus() && R.p.focus === 100, 'no focus at high noon');
+    R.step(Object.assign(SD.blankInput(), { dash: true, mx: 1 })); assert(Math.abs(R.p.dashCd - 0.425) < 0.02, 'dash back twice as fast: ' + R.p.dashCd);
+  });
+
+  await test('powder kegs chain, marked men pay, blood moon opens the rift early, and a dry town hands out crates', () => {
+    let R = fresh({ mut: ['keg'] }), p = R.p; p.x = 300; p.y = 300;
+    const a = R.spawnEnemy('outlaw', 600, 300), b = R.spawnEnemy('outlaw', 625, 300); a.spawnT = b.spawnT = 0;
+    R.killEnemy(a, 0); assert(b.hp < b.maxHp, 'the blast hit the neighbour');
+    const c = R.spawnEnemy('rustler', 315, 300); c.spawnT = 0; c.hp = 1; const hp = p.hp; R.damageEnemy(c, 5, null, 0); assert(p.hp < hp && hp - p.hp <= 14, 'standing on it hurts, a little: ' + (hp - p.hp));
+    R = new SD.Run({ mode: 'story', seed: 3, mut: ['marked'] }); assert(R.markAt >= 0, 'a marked man in wave 1');
+    R.phase = 'wave'; let m = null;
+    for (let i = 0; i < 60 * 90 && !m; i++) { R.step(SD.blankInput()); R.p.hp = 100; m = R.enemies.find(e => e.marked); }
+    assert(m, 'the marked man rode in'); eq(R.enemies.filter(e => e.marked).length, 1);
+    const s0 = R.score, money = R.pickups.filter(k => k.kind === 'coin').reduce((t, k) => t + k.v, 0); R.combo = 0; R.killEnemy(m, 0);
+    eq(R.score - s0, Math.round(m.d.score * 3), 'triple score'); eq(R.pickups.filter(k => k.kind === 'coin').reduce((t, k) => t + k.v, 0) - money, m.d.bounty * 4, 'four times the bounty');
+    const W0 = JSON.stringify(SD.WAVES);
+    R = new SD.Run({ mode: 'story', seed: 4, mut: ['bloodmoon'] }); R.wave = 2; R.nextWave();
+    eq(R.phase, 'rift', 'wave 3 starts with the bells'); assert(R.queue.includes('glitch') && R.queue.includes('drone'), 'rift folk ride with the frontier');
+    eq(JSON.stringify(SD.WAVES), W0, 'the map\'s own waves are untouched');
+    R = new SD.Run({ mode: 'contract', contract: 'drygulch', seed: 6 }); R.p.money = 40; R.p.hp = 30; R.phase = 'clear'; R.phaseT = 3;
+    const sc = R.score; R.step(SD.blankInput()); eq(R.wave, 2, 'straight to the next wave'); assert(R.phase !== 'shop');
+    eq(R.p.money, 0); eq(R.score - sc, 400, 'purse cashed at ten points a dollar'); eq(R.p.hp, 65, 'a crate heals 35');
+  });
+
+  await test('a wanted poster brings its own map, rules and goal; finishing it pays stars and opens more of the board', () => {
+    for (const k of Object.keys(env.store)) if (/^sundown\.(stars|contract)/.test(k)) delete env.store[k];
+    for (const c of SD.CONTRACTS) { assert(SD.MAPS[c.map] && c.goal >= 1 && c.goal <= 10 && c.stars[0] < c.stars[1], c.id); assert(c.tag.length <= 12, c.id + ' tag fits a poster'); for (const id of c.mut) assert(SD.MUTATORS[id], c.id + ' ' + id); }
+    const R = new SD.Run({ mode: 'contract', contract: 'ironstar', seed: 2 }); eq(R.mapId, 'rainwire'); eq(R.mut.join(), 'iron'); eq(R.goal, 6); eq(R.lastWave(), 6);
+    const g = recordRun({ mode: 'contract', contract: 'greenhorn', secs: 400, seed: 11, god: true }).R;
+    assert(g.won && g.wave === 3, 'the greenhorn ends at wave 3: ' + g.wave + ' ' + g.won);
+    eq(SD.Bounty.total(), 0); assert(!SD.Bounty.open(SD.contract('stampede')) && SD.Bounty.open(SD.contract('drygulch')));
+    const C = SD.contract('greenhorn');
+    eq(SD.Bounty.starsFor(C, false, 1e9), 0, 'a lost night pays nothing'); eq(SD.Bounty.starsFor(C, true, 0), 1); eq(SD.Bounty.starsFor(C, true, C.stars[1]), 3);
+    let r = SD.Bounty.record(C, true, C.stars[0]); eq(r.stars, 2); eq(r.opened.length, 0);
+    r = SD.Bounty.record(SD.contract('sixbullets'), true, 0); eq(r.total, 3); assert(r.opened.includes('STAMPEDE') && r.opened.includes('BLOOD MOON'), r.opened.join());
+    r = SD.Bounty.record(C, false, 99); eq(SD.Bounty.stars('greenhorn'), 2, 'stars never go down'); eq(SD.Bounty.best('greenhorn'), C.stars[0]);
+    r = SD.Bounty.record(SD.contract('goldfever'), true, 0); assert(r.opened.includes('CUSTOM NIGHT'), 'four stars open the custom night'); assert(SD.Bounty.customOpen());
+  });
+
+  await test('a poster night and a custom night play back exactly under their rules, and unknown rules are refused', () => {
+    const a = recordRun({ mode: 'contract', contract: 'stampede', secs: 150, seed: 21 });
+    eq(a.rep.contract, 'stampede'); eq(a.rep.goal, 6); eq(a.rep.mut.join(), 'stampede,keg'); eq(a.rep.map, 'sundown');
+    assert(SD.Replay.verify(clone(a.rep)).verified, 'poster night verified');
+    const b = recordRun({ secs: 150, seed: 22, map: 'rainwire', mut: ['marked', 'goldrush', 'bloodmoon'] });
+    eq(b.rep.mut.join(), 'goldrush,bloodmoon,marked'); assert(SD.Replay.verify(clone(b.rep)).verified, 'custom night verified');
+    // the board can change under a recording: the replay keeps the rules it was ridden with
+    const was = SD.contract('stampede').mut; SD.contract('stampede').mut = ['glass'];
+    try { assert(SD.Replay.verify(clone(a.rep)).verified, 'still verified after the poster changed'); } finally { SD.contract('stampede').mut = was; }
+    const x = clone(b.rep); x.mut = ['moonshine']; assert(/RULES/.test(SD.Replay.problem(x)), 'unknown rule refused');
+    const plain = recordRun({ secs: 30, seed: 23 }).rep; assert(!('mut' in plain) && !('contract' in plain), 'a plain night records no rules');
+    assert(/POSTER: STAMPEDE/.test(SD.Replay.describe({ slot: 'last', map: 'sundown', mode: 'contract', contract: 'stampede' })));
+  });
+
+  await test('the daily ride blows one ill wind, the same all day, and the title says which', () => {
+    const k = SD.dailySeed().key; eq(SD.dailyMut(k).join(), SD.dailyMut(k).join()); assert(SD.MUTATORS[SD.dailyMut(k)[0]]);
+    const winds = new Set(); for (let d = 1; d <= 60; d++) winds.add(SD.dailyMut(20270100 + d)[0]); assert(winds.size >= 5, 'the wind changes: ' + winds.size);
+    const G = SD.Game; G.setPlayers(1); G.toTitle(); G.start('daily', {}); eq(G.run.mut.join(), SD.dailyMut(k).join()); eq(G.run.mode, 'daily');
+    G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'daily'); G.draw();
+  });
+
+  await test('the board and the custom night: pick, locked posters, ride, ride again, toggle rules, and every screen draws', () => {
+    for (const k of Object.keys(env.store)) if (/^sundown\.(stars|contract|custom)/.test(k)) delete env.store[k];
+    const G = SD.Game, bl = () => SD.blankInput(), press = o => G.stepFrame(SD.DT, Object.assign(bl(), o));
+    G.init(); G.setPlayers(1); G.setMap('sundown');
+    const items = SD.UI.titleItems(), bi = items.findIndex(i => i.act === 'board'), ci = items.findIndex(i => i.act === 'custom');
+    eq(items[bi].right, '0/36'); assert(items[ci].disabled, 'custom night is locked at first');
+    SD.UI.sel = ci; press({ confirm: true }); eq(SD.UI.screen, 'title', 'a locked row stays put'); assert(/STARS/.test(SD.UI.msg.text));
+    SD.UI.sel = bi; press({ confirm: true }); eq(SD.UI.screen, 'board'); eq(SD.UI.boardSel, 0); G.draw();
+    press({ right: true }); eq(SD.UI.boardSel, 1); press({ down: true }); eq(SD.UI.boardSel, 5); G.draw();
+    press({ confirm: true }); eq(G.state, 'title', 'poster 6 is locked'); assert(/MORE STARS/.test(SD.UI.msg.text));
+    for (let i = 0; i < SD.CONTRACTS.length; i++) { SD.UI.boardSel = i; G.draw(); }
+    SD.UI.boardSel = 3; press({ confirm: true }); eq(G.state, 'play'); eq(G.run.contract, 'drygulch'); eq(G.run.mapId, 'sundown'); G.draw();
+    for (let i = 0; i < 200; i++) G.stepFrame(SD.DT, bl()); G.draw();
+    G.start('contract'); eq(G.run.contract, 'drygulch', 'restart keeps the poster');
+    for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl()); G.finish(true);
+    eq(G.lastResult.contract, 'drygulch'); eq(G.lastResult.bounty2.stars, 1); G.draw();
+    const end = SD.UI.endItems(G); eq(end[3].act, 'board'); SD.UI.endSel = 3; press({ confirm: true }); eq(SD.UI.screen, 'board'); eq(SD.UI.boardSel, 3, 'back on the poster you rode');
+    // a tap on another poster picks it and shows its details; a second tap on it rides
+    G.draw(); const h0 = SD.UI.hits.find(h => h.i === 0), at0 = { x: h0.x + 5, y: h0.y + 5 };
+    press({ tap: at0 }); eq(SD.UI.screen, 'board', 'first tap only picks'); eq(SD.UI.boardSel, 0); eq(G.state, 'title');
+    G.draw(); press({ tap: at0 }); eq(G.state, 'play', 'second tap rides'); eq(G.run.contract, 'greenhorn');
+    G.toTitle(); SD.UI.openBoard(); G.draw(); press({ back: true }); eq(SD.UI.screen, 'title');
+    // custom night once the stars are in
+    SD.store.set('stars.greenhorn', 3); SD.store.set('stars.goldfever', 1);
+    SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'custom'); press({ confirm: true }); eq(SD.UI.screen, 'custom'); G.draw();
+    press({ right: true }); eq(G.custom.base, 'endless'); press({ right: true }); eq(G.custom.base, 'story');
+    SD.UI.custSel = 1 + SD.MUT_ORDER.indexOf('keg'); press({ confirm: true }); SD.UI.custSel = 1 + SD.MUT_ORDER.indexOf('glass'); press({ confirm: true }); G.draw();
+    eq(G.custom.mut.join(), 'glass,keg'); eq(SD.store.get('custom').mut.join(), 'glass,keg', 'remembered');
+    SD.UI.custSel = SD.UI.customRows(G).findIndex(r => r.act === 'ride'); press({ confirm: true });
+    eq(G.state, 'play'); eq(G.run.mut.join(), 'glass,keg'); eq(G.run.p.maxHp, 40); G.draw();
+    for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl());
+    const plain = SD.bestKey(G.run.mapId, 'story', 0, 1), plainWas = SD.store.get(plain, 0);
+    G.run.score = 77; G.finish(false);
+    eq(SD.store.get(SD.UI.customKey(G), 0), 77, 'custom rules keep their own best'); eq(SD.UI.customKey(G), plain + '.mut.glass+keg');
+    eq(SD.store.get(plain, 0), plainWas, 'the plain story best is untouched');
+    G.start('story'); eq(G.run.mut.join(), 'glass,keg', 'ride again keeps the rules');
+    G.toTitle(); G.start('story', {}); eq(G.run.mut.length, 0, 'the title story has no rules');
+    G.toTitle();
   });
 
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));

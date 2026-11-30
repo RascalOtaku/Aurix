@@ -19,7 +19,8 @@ const H = require('./harness');
     let v; try { v = SD.Replay.verify(rep); } catch (e) { bad++; console.log('FAIL  ' + f + ': damaged replay (' + String(e && e.message || e).toLowerCase() + ')'); continue; }
     // what is printed after OK is what played back, which verify() has checked against the claim
     const what = SD.map(rep.map).name + ' ' + rep.mode + (rep.players === 2 ? ' posse' : '') + ', ' + (v.won ? 'dawn' : 'wave ' + v.wave) + ', score ' + v.score;
-    if (v.verified && r.full) console.log('OK    ' + f + ': ' + what + ' (' + v.steps + ' steps, ' + (Date.now() - t0) + ' ms)');
+    if (v.verified && !v.posterOk) { bad++; console.log('FAIL  ' + f + ': plays back, but under other rules than the ' + (rep.contract || '?') + ' poster has in this version'); }
+    else if (v.verified && r.full) console.log('OK    ' + f + ': ' + what + ' (' + v.steps + ' steps, ' + (Date.now() - t0) + ' ms)');
     else if (v.verified) console.log('OK    ' + f + ': ' + what + ', cut short so no final result to check');
     else { bad++; console.log('FAIL  ' + f + ': claims ' + (r.won ? 'dawn' : 'wave ' + r.wave) + ', score ' + r.score + ', ' + r.kills + ' kills, but plays back to ' + what + ', ' + v.kills + ' kills' + (v.drift != null ? ', out of step from step ' + v.drift : '')); }
   }
