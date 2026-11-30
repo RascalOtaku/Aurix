@@ -108,6 +108,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     // the rules ride along, so a poster or a custom night plays back under them even if the board changes
     if (R.mut.length) this.head.mut = R.mut.slice();
     if (R.contract) { this.head.contract = R.contract; this.head.goal = R.goal; }
+    if (R.keep) this.head.keep = R.keep;
   }
   Recorder.prototype.push = function (R, inps) {
     if (R.steps % CHECK_EVERY === 0) this.checks.push([R.steps, stateHash(R)]);
@@ -130,6 +131,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       };
       if (h.mut) out.mut = h.mut.slice();
       if (h.contract) { out.contract = h.contract; out.goal = h.goal; }
+      if (h.keep) out.keep = h.keep;
       return out;
     },
     // made before the daily ride had an ill wind (v1.4)? compares the version numbers, not the strings
@@ -151,6 +153,8 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const wind = SD.Replay.windless(rep) ? '' : SD.dailyMut(rep.daily).join('+');
       if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed || rules !== wind)) return 'NOT THAT DAY\'S TOWN';
       if (rep.mode === 'contract' && !(rep.goal > 0)) return 'DAMAGED REPLAY';
+      // a keepsake rides story and endless nights only, and has to be one this version knows
+      if (rep.keep != null && (!SD.KEEPSAKES || !SD.KEEPSAKES[rep.keep] || !SD.keepAllowed(rep.mode))) return 'KEEPSAKE THIS VERSION DOES NOT KNOW';
       return null;
     },
 
@@ -158,7 +162,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
        drift is the step where the sim first disagreed with the recording, if it ever did. */
     player(rep) {
       const why = SD.Replay.problem(rep); if (why) throw new Error(why);
-      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal });
+      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal, keep: rep.keep });
       const P = { rep, R, dec: rep.st.map(s => new Decoder(s)), ci: 0, ei: 0, drift: null, done: false, shops: [] };
       // a cut-off or edited stream ends playback as out of step instead of throwing out of the game loop
       P.advance = function () {
@@ -218,7 +222,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const data = JSON.stringify(rep), key = 'replay.' + slot;
       if (data.length > SD.Replay.LIMIT) return false;   // too big on its own: refuse it before clearing room for it
       let idx = SD.Replay.index().filter(e => e.slot !== slot);
-      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date, contract: rep.contract || null, mut: rep.mut || [],
+      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date, contract: rep.contract || null, mut: rep.mut || [], keep: rep.keep || null,
         score: rep.result.score, wave: rep.result.wave, won: rep.result.won, size: data.length };
       // make room: drop the oldest replays that are not a best (then any) until this one fits
       let total = idx.reduce((a, e) => a + (e.size || 0), 0) + data.length;
@@ -244,7 +248,8 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const m = SD.map(e.map), C = e.contract && SD.contract(e.contract), n = (e.mut || []).length;
       if (C) return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + 'POSTER: ' + C.tag + (e.players === 2 ? ' POSSE' : '');
       const mode = (e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY') + (n && e.mode !== 'daily' ? ' +' + n + ' RULE' + (n > 1 ? 'S' : '') : '');
-      return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + m.name + ' ' + mode + (e.players === 2 ? ' POSSE' : '');
+      const K = e.keep && SD.KEEPSAKES && SD.KEEPSAKES[e.keep];
+      return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + m.name + ' ' + mode + (e.players === 2 ? ' POSSE' : '') + (K ? ' +' + K.tag : '');
     },
     fileName(rep) {
       const d = new Date(rep.date || Date.now()), pad = n => (n < 10 ? '0' : '') + n;

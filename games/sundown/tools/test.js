@@ -1,11 +1,13 @@
 // Headless tests for Zero Hour: Sundown. Runs the real game scripts in Node.
 //   node test.js            (exit code 0 when everything passes)
+//   ONLY=ledger node test.js (just the tests whose name has that word)
 'use strict';
 const H = require('./harness');
 const { makeBrain } = require('./brain');
 
 const results = []; let failed = 0;
 async function test(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;   // ONLY=ledger node test.js runs just the matching tests
   try { await fn(); results.push('  ok   ' + name); }
   catch (e) { failed++; results.push('  FAIL ' + name + '\n       ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n       ') : e)); }
 }
@@ -467,7 +469,7 @@ function stateHash(R) {
   const clone = o => JSON.parse(JSON.stringify(o));
   const recordRun = (o) => {
     o = o || {};
-    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1, mut: o.mut, contract: o.contract });
+    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1, mut: o.mut, contract: o.contract, keep: o.keep });
     if (o.god) R.godMode = true;
     const B = makeBrain(SD, { seed: o.brain || 4, skill: o.skill == null ? 1 : o.skill }), B2 = makeBrain(SD, { seed: (o.brain || 4) + 1, skill: 1, seat: 1 });
     for (let i = 0; i < (o.secs || 120) * 60 && !R.dead && !R.won; i++) {
@@ -804,6 +806,106 @@ function stateHash(R) {
     G.start('story'); eq(G.run.mut.join(), 'glass,keg', 'ride again keeps the rules');
     G.toTitle(); G.start('story', {}); eq(G.run.mut.length, 0, 'the title story has no rules');
     G.toTitle();
+  });
+
+  await test('keepsakes do what they say, only on story and endless nights, and a keepsake night plays back exactly', () => {
+    eq(JSON.stringify(SD.keepMods(null)), JSON.stringify(SD.KEEP_NONE), 'no keepsake, no change');
+    for (const k of SD.KEEP_ORDER) { const K = SD.KEEPSAKES[k]; assert(K.name && K.line && K.tag.length <= 9, k); assert(SD.keepFeat(k), k + ' is earned by a feat'); }
+    let R = fresh({ keep: 'bible' }); eq(R.keep, 'bible'); eq(R.p.maxHp, 120); eq(R.p.hp, 120);
+    R = fresh({ keep: 'bible', mut: ['glass'] }); eq(R.p.maxHp, 60, 'glass jaw and the bible');
+    R = fresh({ keep: 'horn' }); eq(R.p.dynamite, 4); R.throwBomb(R.p.x, R.p.y, 0, 100, 'p'); eq(R.bombs[0].radius, SD.DYNAMITE.radius * 1.15);
+    R = fresh({ keep: 'spurs' }); R.step(Object.assign(SD.blankInput(), { dash: true, mx: 1 })); assert(Math.abs(R.p.dashCd - 0.85 * 0.75) < 0.02, 'spurs: ' + R.p.dashCd);
+    R = fresh({ keep: 'tinstar' }); eq(R.bountyOf({ d: { bounty: 10 } }), 12);
+    R = fresh({ keep: 'locket' }); eq(R.p.focus, 100);
+    R = fresh({ keep: 'cylinder' }); eq(R.magSize('revolver'), SD.WEAPONS.revolver.mag + 2); eq(R.p.ammo.revolver, SD.WEAPONS.revolver.mag + 2);
+    R = fresh({ keep: 'coin' }); eq(R.kmods.crit, 0.05);
+    R = fresh({ keep: 'wishbone' }); eq(R.keep, null, 'unknown keepsake ignored'); eq(R.p.maxHp, 100);
+    for (const o of [{ mode: 'daily' }, { mode: 'contract', contract: 'greenhorn' }]) { R = new SD.Run(Object.assign({ seed: 3, keep: 'bible' }, o)); eq(R.keep, null, o.mode + ' takes no keepsake'); eq(R.p.maxHp, 100); }
+    R = new SD.Run({ mode: 'endless', seed: 3, keep: 'bible', players: 2 }); eq(R.players[1].maxHp, 120, 'the whole posse carries it');
+    const a = recordRun({ secs: 150, seed: 41, keep: 'horn' });
+    eq(a.rep.keep, 'horn'); assert(SD.Replay.verify(clone(a.rep)).verified, 'keepsake night verified');
+    const x = clone(a.rep); delete x.keep; assert(!SD.Replay.verify(x).verified, 'the same inputs without the keepsake are another night');
+    const y = clone(a.rep); y.keep = 'wishbone'; assert(/KEEPSAKE/.test(SD.Replay.problem(y)), 'unknown keepsake refused');
+    const z = clone(a.rep); z.mode = 'daily'; z.daily = 20270101; z.seed = SD.hashStr('sundown-20270101'); z.mut = SD.dailyMut(20270101); assert(/KEEPSAKE/.test(SD.Replay.problem(z)), 'no keepsake on a daily');
+    assert(!('keep' in recordRun({ secs: 20, seed: 42 }).rep), 'a plain night records no keepsake');
+    assert(/\+HORN$/.test(SD.Replay.describe({ slot: 'last', map: 'sundown', mode: 'story', keep: 'horn' })));
+  });
+
+  const clearLedger = () => { for (const k of Object.keys(env.store)) if (/^sundown\.ledger\./.test(k)) delete env.store[k]; SD.Ledger.T = null; SD.Ledger.news = []; };
+  await test('the ledger writes feats down only for a night played live, and keeps lifetime counts', () => {
+    clearLedger();
+    const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('sundown');
+    let R = new SD.Run({ mode: 'story', seed: 8 }); R.killEnemy(R.spawnEnemy('reynolds', 300, 300), 0);
+    eq(SD.Ledger.count(), 0, 'a sim nobody is playing writes nothing');
+    G.start('story', {}); R = G.run; eq(G.state, 'play');
+    R.killEnemy(R.spawnEnemy('reynolds', R.p.x + 200, R.p.y), 0); assert(SD.Ledger.has('reynolds'), 'reynolds down');
+    assert(SD.Ledger.ribbon(G.t) && SD.Ledger.ribbon(G.t).feat.id === 'reynolds', 'the HUD ribbon says so'); G.draw();
+    // five in one blast
+    R.enemies.length = 0; const at = { x: R.p.x + 220, y: R.p.y };
+    for (let i = 0; i < 5; i++) { const e = R.spawnEnemy('outlaw', at.x + (i - 2) * 8, at.y + (i % 2) * 6); e.spawnT = 0; }
+    R.explode(at.x, at.y, 60, 400, 'p'); eq(R.blastKills, 5); eq(R.blastDepth, 0); assert(SD.Ledger.has('onestick'), 'one stick');
+    // ten in one stretch of focus
+    R.p.focusing = true; SD.bus.emit('focusOn');
+    for (let i = 0; i < 9; i++) R.killEnemy(R.spawnEnemy('outlaw', 100, 100), 0);
+    assert(!SD.Ledger.has('deadeye'), 'nine is not ten'); R.killEnemy(R.spawnEnemy('outlaw', 100, 100), 0); assert(SD.Ledger.has('deadeye'));
+    R.p.focusing = false;
+    R.p.money = 500; SD.bus.emit('pickup', { kind: 'coin', v: 1 }); assert(SD.Ledger.has('purse'));
+    // a wave from wave 3 on with no hit taken
+    SD.bus.emit('phase', 'intro', R); SD.bus.emit('hurt', 5, R.p); SD.bus.emit('waveClear', 3); assert(!SD.Ledger.has('scratch'), 'took a hit');
+    SD.bus.emit('phase', 'intro', R); SD.bus.emit('waveClear', 2); assert(!SD.Ledger.has('scratch'), 'too early');
+    SD.bus.emit('phase', 'intro', R); SD.bus.emit('waveClear', 3); assert(SD.Ledger.has('scratch'), 'not a scratch');
+    assert(SD.Ledger.stats().kills >= 16, 'lifetime kills kept a wave at a time: ' + SD.Ledger.stats().kills);
+    for (let i = 0; i < 4; i++) SD.bus.emit('revive', R.p);
+    R.phase = 'clear'; SD.bus.emit('revive', R.p); eq(SD.Ledger.stats().revives, 4, 'getting up at the end of a wave is not a rescue');
+    R.phase = 'wave'; SD.bus.emit('revive', R.p); assert(SD.Ledger.has('nobody'), 'five rescues');
+    // dawn: the map, no whiskey, no gun bought
+    const res = (G.finish(true), G.lastResult);
+    for (const id of ['dawn1864', 'teetotal', 'oldiron']) assert(res.ledger.got.includes(id), id);
+    assert(!SD.Ledger.has('posse') && !SD.Ledger.has('dawn2089'));
+    assert(res.ledger.keeps.includes('bible') && res.ledger.keeps.includes('cylinder'), res.ledger.keeps.join());
+    assert(/NEW KEEPSAKE/.test(SD.UI.msg.text), 'the end screen says so'); G.draw();
+    const n = SD.Ledger.count(); eq(SD.Ledger.stats().nights, 1);
+    // a replay, the title and a poster's board do not write
+    G.watch(SD.Replay.load('last')); eq(G.state, 'replay');
+    SD.bus.emit('kill', { d: { boss: true }, kind: 'marshal' }); SD.bus.emit('markedDown'); eq(SD.Ledger.count(), n, 'not while watching');
+    G.toTitle(); SD.bus.emit('kill', { d: { boss: true }, kind: 'warden' }); eq(SD.Ledger.count(), n, 'not on the title');
+    eq(SD.Ledger.stats().marked, 0);
+    // a buy marks the night: whiskey and a gun spoil teetotal and old iron
+    G.start('story', {}); R = G.run; SD.bus.emit('buy', SD.SHOP.find(s => s.id === 'whiskey')); SD.bus.emit('buy', SD.SHOP.find(s => s.id === 'coach'));
+    assert(SD.Ledger.T.whiskey && SD.Ledger.T.gun);
+    // the daily ride counts days, not rides
+    G.start('daily', {}); G.finish(false); G.start('daily', {}); G.finish(false); eq(SD.Ledger.stats().dailies, 1, 'one day');
+    G.toTitle();
+  });
+
+  await test('the ledger screen: pick feats, wear an earned keepsake, a locked one says how to earn it, and the keepsake rides story and endless only', () => {
+    clearLedger(); SD.store.set('ledger.feats', { dawn1864: Date.UTC(2026, 10, 30) });
+    const G = SD.Game, bl = () => SD.blankInput(), press = o => G.stepFrame(SD.DT, Object.assign(bl(), o));
+    G.init(); G.setPlayers(1); G.setMap('sundown');
+    const li = SD.UI.titleItems().findIndex(i => i.act === 'ledger'); assert(li >= 0); eq(SD.UI.titleItems()[li].right, '1/' + SD.FEATS.length + ' FEATS');
+    SD.UI.sel = li; G.draw(); press({ confirm: true }); eq(SD.UI.screen, 'ledger'); G.draw();
+    for (let i = 0; i < SD.FEATS.length; i++) { press({ down: true }); G.draw(); }
+    eq(SD.UI.ledSel[0], 0, 'wraps round');
+    press({ right: true }); eq(SD.UI.ledCol, 1); G.draw();
+    SD.UI.ledSel[1] = 1 + SD.KEEP_ORDER.indexOf('spurs'); press({ confirm: true }); eq(SD.Ledger.worn(), null, 'locked'); assert(/NOT A SCRATCH/.test(SD.UI.msg.text), SD.UI.msg.text); G.draw();
+    SD.UI.ledSel[1] = 1 + SD.KEEP_ORDER.indexOf('bible'); press({ confirm: true }); eq(SD.Ledger.worn(), 'bible'); G.draw();
+    // a tap on the nothing row picks it; a second tap takes the keepsake off
+    G.draw(); const h = SD.UI.hits.find(k => k.i === 200), at = { x: h.x + 4, y: h.y + 4 };
+    press({ tap: at }); eq(SD.UI.ledSel[1], 0); eq(SD.Ledger.worn(), 'bible', 'first tap only picks');
+    G.draw(); press({ tap: at }); eq(SD.Ledger.worn(), null, 'second tap wears nothing');
+    SD.Ledger.wear('bible'); press({ back: true }); eq(SD.UI.screen, 'title');
+    eq(SD.UI.titleItems()[li].right, 'WEARING BIBLE');
+    SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'story'); G.draw();
+    const plain = SD.bestKey('sundown', 'story', 0, 1), plainWas = SD.store.get(plain, 0);
+    G.start('story', {}); eq(G.run.keep, 'bible'); eq(G.run.p.maxHp, 120); G.run.score = 55; G.finish(false);
+    eq(SD.store.get(plain + '.keep.bible', 0), 55, 'a keepsake night keeps its own best'); eq(SD.store.get(plain, 0), plainWas, 'the plain best is untouched');
+    eq(G.lastReplay.keep, 'bible');
+    G.start('endless', {}); eq(G.run.keep, 'bible');
+    G.start('contract', { contract: 'greenhorn' }); eq(G.run.keep, null, 'not on a poster'); eq(G.run.p.maxHp, 100);
+    G.start('daily', {}); eq(G.run.keep, null, 'not on the daily');
+    // a keepsake you have not earned (a stale setting) is not worn
+    SD.store.set('ledger.keep', 'horn'); eq(SD.Ledger.worn(), null);
+    G.toTitle(); clearLedger();
   });
 
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));

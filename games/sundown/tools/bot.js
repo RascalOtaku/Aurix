@@ -2,6 +2,7 @@
 // dies, and how much damage each wave deals. Pure simulation, no drawing, so it runs fast.
 //   node bot.js [runs=20] [mode=story] [skill=1] [map=sundown] [players=1]
 //   mode can carry rules: story+keg+glass, or be a wanted poster: contract:highnoon (its own map and rules)
+//   and a keepsake from the ledger after an @: story@bible, endless+keg@horn
 'use strict';
 const H = require('./harness');
 const { makeBrain } = require('./brain');
@@ -9,9 +10,10 @@ const { makeBrain } = require('./brain');
 async function main() {
   const runs = +(process.argv[2] || 20), mode = process.argv[3] || 'story', skill = process.argv[4] == null ? 1 : +process.argv[4], map = process.argv[5] || 'sundown', players = +(process.argv[6] || 1);
   const { SD } = await H.create({ load: false });
-  const [mode0, ...mut] = mode.split('+'), C = mode0.startsWith('contract:') ? SD.contract(mode0.slice(9)) : null;
+  const [rules, keep] = mode.split('@'), [mode0, ...mut] = rules.split('+'), C = mode0.startsWith('contract:') ? SD.contract(mode0.slice(9)) : null;
   if (mode0.startsWith('contract:') && !C) throw new Error('no such poster: ' + mode0);
-  const ro = C ? { mode: 'contract', contract: C.id, map: C.map } : { mode: mode0, mut, map };
+  if (keep && !SD.KEEPSAKES[keep]) throw new Error('no such keepsake: ' + keep + ' (one of ' + SD.KEEP_ORDER.join(', ') + ')');
+  const ro = C ? { mode: 'contract', contract: C.id, map: C.map } : { mode: mode0, mut, map, keep };
   const waves = {}, deaths = {}, ends = [], stuck = [];
   const t0 = Date.now();
   for (let i = 0; i < runs; i++) {

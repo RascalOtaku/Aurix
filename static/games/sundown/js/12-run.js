@@ -11,6 +11,10 @@ SD.Run = function (opts) {
   R.contract = C ? C.id : null;
   R.mut = SD.normMut(opts.mut != null ? opts.mut : C ? C.mut : []);
   R.mods = SD.mutMods(R.mut);
+  // a keepsake from the ledger rides story and endless nights only; R.kmods is neutral without one
+  R.keep = opts.keep && SD.KEEPSAKES && SD.KEEPSAKES[opts.keep] && SD.keepAllowed(R.mode) ? opts.keep : null;
+  R.kmods = SD.keepMods ? SD.keepMods(R.keep) : { hp: 0, dashCd: 1, dyn: 0, blast: 1, bounty: 1, focus0: 60, focusGain: 1, crit: 0, mag: 0 };
+  R.blastDepth = 0; R.blastKills = 0;
   R.goal = opts.goal || (C ? C.goal : 10);  // the wave whose clearing ends the night (endless never ends)
   R.np = opts.players === 2 ? 2 : 1;        // the posse: one or two gunslingers on one screen
   R.seed = opts.seed >>> 0 || 1864;
@@ -55,11 +59,11 @@ SD.Run.prototype = {
   makePlayer(i) {
     const R = this, P1 = R.players[0];
     const q = {
-      idx: i, x: R.map.start.x + (i ? 26 : 0), y: R.map.start.y + (i ? 6 : 0), r: 8, vx: 0, vy: 0, hp: R.mods.hpMax, maxHp: R.mods.hpMax, speed: 118,
+      idx: i, x: R.map.start.x + (i ? 26 : 0), y: R.map.start.y + (i ? 6 : 0), r: 8, vx: 0, vy: 0, hp: R.mods.hpMax + R.kmods.hp, maxHp: R.mods.hpMax + R.kmods.hp, speed: 118,
       aim: -Math.PI / 2, dir: 0, walk: 0, moving: false,
       weapons: i ? P1.weapons : { revolver: true }, cur: 'revolver', ammo: {}, reloadT: 0, fireT: 0, fanQ: 0, fanT: 0,
       dashT: 0, dashCd: 0, dvx: 0, dvy: 0, inv: 0, hurtFlash: 0,
-      dynamite: 2, focus: 60, focusing: false, money: 30, down: false, reviveT: 0,
+      dynamite: 2 + R.kmods.dyn, focus: R.kmods.focus0, focusing: false, money: 30, down: false, reviveT: 0,
       up: i ? P1.up : { hollow: 0, cylinder: 0, quick: 0, duster: 0, boots: 0, lucky: 0, deadeye: 0 },
     };
     if (i) { delete q.money; Object.defineProperty(q, 'money', { get: () => P1.money, set: v => { P1.money = v; }, enumerable: true }); }
@@ -72,6 +76,7 @@ SD.Run.prototype = {
   bountyOf(e) {
     let b = this.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty;
     if (this.mods.bounty !== 1) b = Math.round(b * this.mods.bounty);
+    if (this.kmods.bounty !== 1) b = Math.round(b * this.kmods.bounty);
     return e.marked ? b * 4 : b;
   },
   lastWave() { return this.mode === 'endless' ? Infinity : this.goal; },
@@ -88,7 +93,7 @@ SD.Run.prototype = {
     if (cur && !cur.down && cur !== near && Math.sqrt(SD.dist2(e.x, e.y, cur.x, cur.y)) < Math.sqrt(nd) + 40) return cur;
     e.tgt = near.idx; return near;
   },
-  magSize(k) { return SD.WEAPONS[k].mag + (k === 'revolver' || k === 'winchester' || k === 'arc' ? this.p.up.cylinder * 2 : (k === 'coach' ? 0 : this.p.up.cylinder)); },
+  magSize(k) { return SD.WEAPONS[k].mag + (k === 'revolver' || k === 'winchester' || k === 'arc' ? this.p.up.cylinder * 2 : (k === 'coach' ? 0 : this.p.up.cylinder)) + (k === 'revolver' ? this.kmods.mag : 0); },
   isRift() { return this.world.rift.on; },     // has midnight torn the map open yet
   has2089() { return this.map.era === '2089' || this.isRift(); },   // is 2089 tech in play (neon, rift guns)
 
@@ -286,7 +291,7 @@ SD.Run.prototype = {
     if (inp.dash && p.dashCd <= 0 && p.dashT <= 0) {
       let dx = inp.mx, dy = inp.my; if (Math.hypot(dx, dy) < 0.2) { dx = Math.cos(p.aim); dy = Math.sin(p.aim); }
       const m = Math.hypot(dx, dy); p.dvx = dx / m * 330; p.dvy = dy / m * 330;
-      p.dashT = 0.2; p.dashCd = (0.85 - p.up.boots * 0.12) * R.mods.dashCd; p.inv = Math.max(p.inv, 0.28);
+      p.dashT = 0.2; p.dashCd = (0.85 - p.up.boots * 0.12) * R.mods.dashCd * R.kmods.dashCd; p.inv = Math.max(p.inv, 0.28);
       R.emit('dash', p);
     }
     const sp = p.speed * (1 + p.up.boots * 0.1) * (p.reloadT > 0 ? 0.85 : 1);
@@ -332,7 +337,7 @@ SD.Run.prototype = {
     for (let i = 0; i < w.pellets; i++) {
       const a = ang + SD.rng.range(-w.spread, w.spread) * (w.pellets > 1 ? 1 : (p.moving ? 1.6 : 1));
       const sp = w.speed * (w.pellets > 1 ? SD.rng.range(0.85, 1.1) : 1);
-      const crit = SD.rng() < 0.05 + p.up.lucky * 0.1;
+      const crit = SD.rng() < 0.05 + p.up.lucky * 0.1 + R.kmods.crit;
       R.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: w.life, owner: 'p', pi: p.idx,
         dmg: w.dmg * (1 + p.up.hollow * 0.15) * (mult || 1) * (crit ? 2 : 1), crit, pierce: w.pierce || 0, hit: [], col: w.tracer, chain: w.chain || 0, rail: !!w.rail, knock: w.knock, wpn: p.cur });
     }
@@ -428,11 +433,12 @@ SD.Run.prototype = {
   killEnemy(e, ang) {
     const R = this, p = R.p;
     e.dead = true; e.deadT = 0; e.deathAng = ang || 0;
+    if (R.blastDepth) R.blastKills++;
     R.kills++; R.waveKills++;
     R.combo++; R.comboT = 2.6; R.bestCombo = Math.max(R.bestCombo, R.combo);
     const mult = 1 + Math.min(4, Math.floor(R.combo / 5) * 0.5);
     R.score += Math.round(e.d.score * mult * R.mods.score * (e.marked ? 3 : 1));
-    p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4));
+    p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4) * R.kmods.focusGain);
     // bounty: coins that fly out and get pulled to you
     let v = R.bountyOf(e); const n = Math.min(8, Math.ceil(v / 4));
     for (let i = 0; i < n; i++) { const c = Math.ceil(v / (n - i)); v -= c; R.pickups.push({ kind: 'coin', v: c, x: e.x, y: e.y, vx: SD.rng.range(-70, 70), vy: SD.rng.range(-70, 70), t: 0, life: 14 }); } // sim rng: coins are money, so their scatter must replay
@@ -526,7 +532,7 @@ SD.Run.prototype = {
     o = o || {};
     const R = this, T = o.time || 0.75;
     R.bombs.push({ x, y, z: 14, vx: Math.cos(ang) * dist / T, vy: Math.sin(ang) * dist / T, vz: 150, fuse: o.fuse || SD.DYNAMITE.fuse, owner, t: 0, spin: 0,
-      dmg: o.dmg || (owner === 'p' ? SD.DYNAMITE.dmg : 32), radius: o.radius || (owner === 'p' ? SD.DYNAMITE.radius : 62), pi: o.pi || 0 });
+      dmg: o.dmg || (owner === 'p' ? SD.DYNAMITE.dmg : 32), radius: o.radius || (owner === 'p' ? SD.DYNAMITE.radius * R.kmods.blast : 62), pi: o.pi || 0 });
     R.emit('throw', owner);
   },
   updateBombs(dt) {
@@ -555,11 +561,14 @@ SD.Run.prototype = {
       if (i % 3 === 0) R.parts.push({ x: x + SD.fx.range(-radius * 0.4, radius * 0.4), y, z: SD.fx.range(0, 20), vx: SD.fx.range(-20, 20), vy: 0, vz: SD.fx.range(20, 50), t: SD.fx.range(0.8, 1.6), col: '#3a3028', w: 6, h: 6, g: -10, floor: y, smoke: true });
     }
     if (dmg <= 0) return;
+    // count what one blast drops, chains included (a keg that goes up inside it is part of it); bookkeeping only
+    if (!R.blastDepth++) R.blastKills = 0;
     for (const e of R.enemies) {
       if (e.dead) continue;
       const d = SD.dist(x, y, e.x, e.y);
       if (d < radius + e.r) R.damageEnemy(e, dmg * (owner === 'e' ? 0.5 : 1) * (1 - 0.5 * d / (radius + e.r)), { knock: SD.DYNAMITE.knock }, SD.ang(x, y, e.x, e.y));
     }
+    if (!--R.blastDepth && R.blastKills) R.emit('blastKills', R.blastKills, owner);
     for (const p of R.players) {
       const dp = SD.dist(x, y, p.x, p.y);
       if (dp < radius + p.r) R.hurtPlayer(Math.round((owner === 'p' ? 26 : owner === 'world' ? 38 : owner === 'keg' ? 14 : dmg) * (1 - 0.5 * dp / (radius + p.r))), x, y, p);
