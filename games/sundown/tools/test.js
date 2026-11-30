@@ -577,6 +577,8 @@ function stateHash(R) {
     const day = clone(rep); day.mode = 'daily'; day.daily = 20261129; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN");
     day.seed = SD.dailySeed(new Date(2026, 10, 29)).seed; eq(SD.Replay.problem(day), "NOT THAT DAY'S TOWN", 'right seed, but no ill wind');
     day.mut = SD.dailyMut(20261129); eq(SD.Replay.problem(day), null, 'that day\'s seed and wind pass');
+    const old = Object.assign(clone(day), { game: '1.3.0' }); delete old.mut; eq(SD.Replay.problem(old), null, 'a v1.3 daily had no wind and still plays');
+    eq(SD.Replay.problem(Object.assign(clone(old), { game: '1.10.0' })), "NOT THAT DAY'S TOWN", 'versions compare as numbers');
     const p6 = recordRun({ mode: 'contract', contract: 'sixbullets', secs: 40, seed: 5 }).rep;
     const pv = SD.Replay.verify(clone(p6)); assert(pv.verified && pv.posterOk, 'a poster under its own rules');
     const off = SD.Replay.verify(Object.assign(clone(p6), { mut: [] })); assert(!off.posterOk, 'a poster with its rules taken off is not that poster');

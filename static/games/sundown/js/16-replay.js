@@ -132,6 +132,11 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (h.contract) { out.contract = h.contract; out.goal = h.goal; }
       return out;
     },
+    // made before the daily ride had an ill wind (v1.4)? compares the version numbers, not the strings
+    windless(rep) {
+      const v = String(rep.game || '').split('.').map(n => parseInt(n, 10) || 0);
+      return !!rep.game && (v[0] < 1 || (v[0] === 1 && (v[1] || 0) < 4));
+    },
     // is this a replay we can play here? returns null when fine, or why not, in a few words
     problem(rep) {
       if (!rep || rep.fmt !== FMT || !Array.isArray(rep.st)) return 'NOT A SUNDOWN REPLAY';
@@ -141,8 +146,10 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (!Array.isArray(rep.checks) || !Array.isArray(rep.ev) || !rep.result || typeof rep.result !== 'object' || !(rep.steps >= 0) || typeof rep.seed !== 'number') return 'DAMAGED REPLAY';
       if (rep.mut && (!Array.isArray(rep.mut) || SD.normMut(rep.mut).length !== rep.mut.length)) return 'RULES THIS VERSION DOES NOT KNOW';
       const rules = (rep.mut || []).join('+');
-      // a daily night has to be ridden on that day's town and waves, under that day's ill wind
-      if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed || rules !== SD.dailyMut(rep.daily).join('+'))) return 'NOT THAT DAY\'S TOWN';
+      // a daily night has to be ridden on that day's town and waves, under that day's ill wind;
+      // a daily recorded before v1.4 had no wind, and plays back as it was ridden
+      const wind = SD.Replay.windless(rep) ? '' : SD.dailyMut(rep.daily).join('+');
+      if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed || rules !== wind)) return 'NOT THAT DAY\'S TOWN';
       if (rep.mode === 'contract' && !(rep.goal > 0)) return 'DAMAGED REPLAY';
       return null;
     },
