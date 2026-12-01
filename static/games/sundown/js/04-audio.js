@@ -92,6 +92,8 @@ SD.audio = {
       case 'blip': this.osc('square', 880, t, 0.04, 0.1 * v, null, { lp: 3000 }); break;
       case 'select': this.osc('square', 660, t, 0.05, 0.12 * v, null, { lp: 3000 }); this.osc('square', 990, t + 0.05, 0.08, 0.12 * v, null, { lp: 3000 }); break;
       case 'bell': [0, 0.9].forEach(d => { this.osc('sine', 392, t + d, 2.2, 0.35 * v, null, { echo: true }); this.osc('sine', 392 * 2.76, t + d, 1.2, 0.12 * v); this.osc('sine', 392 * 5.4, t + d, 0.6, 0.05 * v); }); break;
+      case 'whistle': [466, 587, 698].forEach(f => this.osc('triangle', f, t, 1.4, 0.09 * v, null, { echo: true, lp: 2600 })); this.burst(t, 1.3, 0.12 * v, 'bandpass', 2200, null, { q: 2 }); break;   // the steam whistle: a tunnel ahead
+      case 'clank': this.burst(t, 0.35, 0.5 * v, 'lowpass', 600, null, { to: 120 }); this.osc('square', 110, t, 0.25, 0.18 * v, null, { lp: 700 }); this.osc('square', 73, t + 0.12, 0.4, 0.15 * v, null, { lp: 500 }); break;   // a coupling giving
       case 'wave': this.osc('triangle', 440, t, 0.25, 0.25 * v, null, { echo: true }); this.osc('triangle', 660, t + 0.2, 0.5, 0.25 * v, null, { echo: true }); break;
       case 'clear': [523, 659, 784, 1046].forEach((f, i) => this.osc('triangle', f, t + i * 0.09, 0.35, 0.22 * v, null, { echo: true })); break;
       case 'glitch': for (let i = 0; i < 6; i++) this.osc('square', 80 + r() * 2400, t + i * 0.035, 0.04, 0.15 * v, null, { lp: 6000 }); this.burst(t, 0.25, 0.3 * v, 'bandpass', 3000, null, { to: 200, q: 4 }); break;

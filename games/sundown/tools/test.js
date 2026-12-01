@@ -1052,12 +1052,80 @@ function stateHash(R) {
     const x = clone(a.rep); x.map = 'rainwire'; assert(!SD.Replay.verify(x).verified, 'the same inputs on another map are another night');
   });
 
+  await test('the iron horse: five cars, nobody goes over the side, and a tunnel takes whoever is out on the ground', () => {
+    assert(SD.MAP_ORDER.includes('rail') && SD.WAVES_RAIL.length === 10, 'act IV is on the map list');
+    const R = fresh({ map: 'rail', seed: 9 }), W = R.world, K = SD.RAIL, L = SD.Rail, p = R.p, ev = [];
+    for (const k of ['railWhistle', 'railTunnel', 'railSmash']) SD.bus.on(k, () => ev.push(k));
+    assert(L.aboard(W, p.x, p.y), 'the night starts on the roof');
+    eq(W.props.filter(q => q.car === 0).length > 0, true, 'the caboose has its barrels');
+    // over the side: back on the roof
+    p.x = 900; p.y = 150; L.update(W, R, SD.DT); assert(L.aboard(W, p.x, p.y), 'held on: ' + p.x + ',' + p.y);
+    p.x = L.x1(1) + 20; p.y = K.Y0 + 14; L.update(W, R, SD.DT); assert(L.aboard(W, p.x, p.y), 'off the end of a car over a gap');
+    p.x = W.w - 10; L.update(W, R, SD.DT); assert(p.x <= L.x1(4) - K.PAD, 'nobody walks off the front of the engine');
+    p.x = L.x0(2) + 150; p.y = 544;
+    // a tunnel: the whistle, then the mountain sweeps the train from the engine back
+    const ground = R.spawnEnemy('outlaw', 1200, 160), roof = R.spawnEnemy('outlaw', 1200, 560), behind = R.spawnEnemy('rustler', 300, 900);
+    ground.spawnT = roof.spawnT = behind.spawnT = 0;
+    W.rail.next = 0; L.update(W, R, SD.DT); assert(W.rail.tun && !W.rail.tun.go, 'a whistle first'); assert(!W.rail.tun.rift, 'before midnight a tunnel is only a tunnel');
+    let n = 0; while (W.rail.tun && W.rail.tun.mouth > 1150 && n++ < 60 * 20) L.update(W, R, SD.DT);
+    assert(W.rail.tun.go, 'into the mountain');
+    for (let k = 0; k < 30; k++) L.update(W, R, SD.DT);
+    assert(ground.dead, 'out on the ground at the tunnel: that is the end of the ride'); assert(!roof.dead, 'on the roof: fine'); assert(!behind.dead, 'not there yet');
+    eq(W.rail.tun.took, 1);
+    // the spawns keep out of the mountain
+    const T = W.rail.tun; assert(SD.MAPS.rail.spawns(W).every(q => q[0] < T.mouth - 80 || q[0] > T.tail + 80));
+    n = 0; while (W.rail.tun && n++ < 60 * 30) L.update(W, R, SD.DT);
+    assert(!W.rail.tun, 'out the far end'); eq(W.rail.era, 'a', 'and still 1864'); assert(W.rail.next >= K.EVERY[0] && W.rail.next <= K.EVERY[1]);
+    assert(ev.includes('railWhistle') && ev.includes('railTunnel') && ev.includes('railSmash'));
+    // after midnight the far end is in the other century, and so is everyone who comes out of it
+    W.rift.on = true; roof.x = 1300; W.rail.next = 0; n = 0;
+    const crate = W.props.find(q => q.name === 'Crate' && q.car === 2);
+    while (!(W.rail.tun && W.rail.tun.go && W.rail.tun.tail < 1200) && n++ < 60 * 30) L.update(W, R, SD.DT);
+    assert(W.rail.tun.rift); eq(roof.kind, 'glitch', 'went in an outlaw, came out a glitch'); assert(!roof.dead);
+    eq(L.eraOf(W, 1500), 'b'); eq(L.eraOf(W, W.rail.tun.mouth - 50), 'a', 'ahead of the mouth it is still 1864');
+    n = 0; while (W.rail.tun && n++ < 60 * 30) L.update(W, R, SD.DT);
+    eq(W.rail.era, 'b', 'now the country is 2089'); eq(crate.name, 'CargoCrate', 'and so is the express car\'s cargo'); eq(R.map.music(R), 'neon');
+  });
+
+  await test('the iron horse loses a car at the fourth and eighth hours, and everything on it', () => {
+    const R = fresh({ map: 'rail', seed: 4 }), W = R.world, K = SD.RAIL, L = SD.Rail, p = R.p;
+    W.rail.next = 1e9; R.wave = 4;
+    const rider = R.spawnEnemy('outlaw', L.x0(0) + 150, 560), safe = R.spawnEnemy('outlaw', L.x0(3) + 100, 560); rider.spawnT = safe.spawnT = 0;
+    p.x = L.x0(0) + 120; p.y = 470; const hp = p.hp;
+    L.update(W, R, SD.DT); assert(W.rail.cut, 'the coupling groans');
+    for (let k = 0; k < K.CUT * 60 + 2; k++) { p.x = L.x0(0) + 120; L.update(W, R, SD.DT); }
+    eq(W.rail.first, 1, 'the caboose is gone'); assert(rider.dead, 'with whoever was on it'); assert(!safe.dead);
+    assert(p.x >= L.x0(1), 'you made the jump'); assert(p.hp < hp, 'and it cost you'); assert(L.aboard(W, p.x, p.y));
+    assert(W.props.filter(q => q.car === 0).every(q => q.dead), 'the caboose\'s barrels went too');
+    assert(!W.lights.some(Lt => Lt.car === 0));
+    for (let k = 0; k < 60; k++) L.update(W, R, SD.DT); eq(W.rail.first, 1, 'one car at the fourth hour');
+    p.x = 10; L.update(W, R, SD.DT); assert(p.x >= L.x0(1), 'the back rail is now the stock car\'s');
+    R.wave = 8; for (let k = 0; k < K.CUT * 60 + 2; k++) L.update(W, R, SD.DT); eq(W.rail.first, 2, 'and another at the eighth');
+    R.wave = 12; for (let k = 0; k < K.CUT * 60 + 2; k++) L.update(W, R, SD.DT); eq(W.rail.first, 2, 'never more than two');
+    // played live: dawn on the train is its own feat, and five riders to one tunnel is another
+    clearLedger(); const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('rail'); G.start('story', {});
+    for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, SD.blankInput(), null); G.draw();
+    const P = G.run, PW = P.world; P.queue = ['outlaw']; P.spawnT = 1e9; P.setPhase('wave');   // one held back, so the wave stays open
+    PW.rail.next = 0; let n = 0; while (!(PW.rail.tun && PW.rail.tun.go) && n++ < 600) G.stepFrame(SD.DT, SD.blankInput(), null);
+    for (let k = 0; k < 5; k++) { const e = P.spawnEnemy('rustler', 1000 + k * 60, 80); e.spawnT = 0; }
+    n = 0; while (!SD.Ledger.has('mountain') && n++ < 60 * 20) { G.stepFrame(SD.DT, SD.blankInput(), null); if (n % 40 === 0) G.draw(); }
+    assert(SD.Ledger.has('mountain'), 'five to the mountain');
+    G.finish(true); assert(SD.Ledger.has('dawnrail') && !SD.Ledger.has('dawn1864'), 'dawn on the train'); G.draw();
+    G.toTitle(); G.setMap('sundown'); clearLedger();
+  });
+
+  await test('a night on the iron horse plays back exactly, tunnels and all', () => {
+    const a = recordRun({ secs: 170, seed: 31, map: 'rail', god: true });
+    assert(a.R.wave >= 2, 'got somewhere: wave ' + a.R.wave); assert(a.R.world.rail.n >= 1, 'through a tunnel');
+    eq(a.rep.map, 'rail'); assert(SD.Replay.verify(clone(a.rep)).verified, 'train night verified');
+  });
+
   await test('the long trail: five legs of three forks, boons that stack, and a leg that carries what you had', () => {
     const T0 = SD.Trail, legs = T0.route(77);
     eq(legs.length, 5); eq(JSON.stringify(T0.route(77)), JSON.stringify(legs), 'the same seed, the same map of the night');
     assert(JSON.stringify(T0.route(78)) !== JSON.stringify(legs), 'another seed, another map');
     legs.forEach((forks, i) => {
-      eq(forks.length, 3); eq(forks.map(f => f.map).sort().join(), SD.MAP_ORDER.slice().sort().join(), 'leg ' + (i + 1) + ' offers each town once');
+      eq(forks.length, 3); eq(forks.map(f => f.map).sort().join(), SD.MAP_ORDER.slice(0, 3).sort().join(), 'leg ' + (i + 1) + ' offers each of the three towns once');
       forks.forEach((f, j) => { eq(f.mut.length, SD.TRAIL_RULES[i][j]); assert(f.mut.every(id => SD.TRAIL_POOL.includes(id))); assert(i === 1 || i === 2 || !f.mut.includes('bloodmoon')); });
       assert(forks.every(f => (i === 4) === (f.kind === 'dawn')), 'only the last leg ends at dawn');
     });
