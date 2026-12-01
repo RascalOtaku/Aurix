@@ -12,7 +12,7 @@ async function main() {
   const { SD } = await H.create({ load: false });
   const [rules, keep] = mode.split('@'), [mode0, ...mut] = rules.split('+'), C = mode0.startsWith('contract:') ? SD.contract(mode0.slice(9)) : null;
   if (mode0.startsWith('contract:') && !C) throw new Error('no such poster: ' + mode0);
-  if (keep && !SD.KEEPSAKES[keep]) throw new Error('no such keepsake: ' + keep + ' (one of ' + SD.KEEP_ORDER.join(', ') + ')');
+  if (keep && !SD.isKeep(keep)) throw new Error('no such keepsake: ' + keep + ' (one of ' + SD.KEEP_ORDER.join(', ') + ')');
   const ro = C ? { mode: 'contract', contract: C.id, map: C.map } : { mode: mode0, mut, map, keep };
   const waves = {}, deaths = {}, ends = [], stuck = [];
   const t0 = Date.now();

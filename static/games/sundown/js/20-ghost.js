@@ -28,6 +28,7 @@ SD.Ghost = {
     const G = SD.Game, live = SD.rng, quiet = G.quiet;
     SD.rng = g.rng; G.quiet = true;
     try { for (let n = 0; n < 8 && !g.P.done && g.P.R.steps < R.steps; n++) g.P.advance(); }
+    catch (e) { g.P.done = true; if (G.ghost === g) G.ghost = null; }   // a best that breaks partway is dropped; the live night goes on
     finally { g.rng = SD.rng; SD.rng = live; G.quiet = quiet; }
   },
   // the live score less the ghost's at the same moment of the night

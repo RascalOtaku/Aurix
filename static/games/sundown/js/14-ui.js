@@ -14,9 +14,12 @@ SD.UI = {
   openEnd(G, res) {
     this.prevDown = SD.input.mouse.down; this.endSel = 0;
     const b = res && res.bounty2;
-    if (b && b.opened.length) this.toast('NEW ON THE BOARD: ' + b.opened.join(', '), 'g');
+    // one toast for the end screen: new posters and new keepsakes share it, so neither hides the other
+    const news = [];
+    if (b && b.opened.length) news.push('NEW ON THE BOARD: ' + b.opened.join(', '));
     const k = res && res.ledger && res.ledger.keeps;
-    if (k && k.length) this.toast('NEW KEEPSAKE: ' + k.map(id => SD.KEEPSAKES[id].name).join(', ') + '. WEAR IT FROM THE LEDGER', 'c');
+    if (k && k.length) news.push('NEW KEEPSAKE: ' + k.map(id => SD.KEEPSAKES[id].name).join(', ') + '. WEAR IT FROM THE LEDGER');
+    if (news.length) this.toast(news.join('\n'), k && k.length && !(b && b.opened.length) ? 'c' : 'g');
   },
 
   // menu navigation shared by every screen. items: [{label, act, disabled?}]
@@ -38,8 +41,8 @@ SD.UI = {
   toast(text, color) { this.msg = { text, color: color || 'g', t: SD.Game.t }; },
   drawToast(G, y) {
     const m = this.msg; if (!m) return;
-    const age = G.t - m.t; if (age > 3.5) { this.msg = null; return; }
-    SD.R.text(m.text, SD.W / 2, y, { align: 'center', color: m.color, alpha: Math.min(1, (3.5 - age) * 2) });
+    const lines = m.text.split('\n'), life = 3.5 + (lines.length - 1) * 1.5, age = G.t - m.t; if (age > life) { this.msg = null; return; }
+    lines.forEach((l, i) => SD.R.text(l, SD.W / 2, y - (lines.length - 1 - i) * 11, { align: 'center', color: m.color, alpha: Math.min(1, (life - age) * 2) }));
   },
 
   update(G, inp) {
