@@ -56,6 +56,12 @@ SD.Feud = {
   call(F) { const m = /"([^"]+)"/.exec(F.name); return m ? m[1] : F.name; },
   // the wave he rides in on: later as his legend grows, always before the last
   at(F, R) { return Math.max(2, Math.min(2 + F.rank, R.lastWave() - 1)); },
+  // the wave he really rides in on, in a story night on that map: SD.Run.nextWave skips a boss's wave
+  arrives(F, mapId) {
+    const W = SD.map(mapId).waves; let w = this.at(F, { lastWave: () => W.length });
+    while (w < W.length && W[w - 1].boss) w++;
+    return w;
+  },
 
   /* ------------------------------------------------------------------ in the sim */
   // his own copy of his kind's numbers, with his tricks worked in (the shared table is never touched)
@@ -126,12 +132,13 @@ SD.Feud = {
     for (let i = 0; i < O.length; i++) { const t = O[(s + i) % O.length]; if (f.traits.indexOf(t) < 0) return t; }
     return null;
   },
-  // who shot you dead: the enemy the sim saw land it, else the nearest one standing round the last of you to fall
+  /* who shot you dead: the enemy the sim saw land it (kept as it was at that moment, even if he is gone
+     since). A boss or a turret that did it starts nothing. Only when nobody was seen to do it (a barrel,
+     your own dynamite) does it fall on the nearest one standing round the last of you to fall */
   killer(R) {
     const ok = e => e && !e.boss && !e.d.static && SD.FEUD.KINDS.indexOf(e.kind) >= 0;
-    let e = R.killer ? R.enemies.find(x => x.id === R.killer) : null;
-    if (ok(e)) return e;
-    const p = R.players.find(q => q.downBy === R.killer) || R.players[0];
+    if (R.killer) { const e = R.killerE || R.enemies.find(x => x.id === R.killer); return ok(e) ? e : null; }
+    const p = R.players.find(q => q.down && !q.downBy) || R.players[0];
     let best = null, bd = 420 * 420;
     for (const x of R.enemies) { if (x.dead || !ok(x)) continue; const d = SD.dist2(x.x, x.y, p.x, p.y); if (d < bd) { bd = d; best = x; } }
     return best;
@@ -238,7 +245,7 @@ SD.Feud = {
       line('TRICKS: ' + f.traits.map(t => SD.FEUD.TRAITS[t].name).join(', '), 'o');
       line(SD.FEUD.TRAITS[f.traits[f.traits.length - 1]].line, 'd');
       line('FIRST MET ON ' + (SD.MAPS[f.map] ? SD.MAPS[f.map].name : 'THE TRAIL') + ', ' + U.fmtDate(f.born || Date.now()), 'd');
-      line('FROM WAVE ' + Math.max(2, Math.min(2 + f.rank, 9)) + ' OF YOUR NEXT NIGHT', 'y');
+      line('FROM WAVE ' + this.arrives(f, G.mapId) + ' OF YOUR NEXT NIGHT', 'y');
       const on = G.t - (U.feudAsk || -9) <= 3, bx = cx - 60, by = Y + H - 28;
       R.panel(bx, by, 120, 20, { edge: on ? '#ff9a3c' : '#7a5530' });
       R.text(on ? 'SURE? PRESS AGAIN' : 'LET HIM GO', cx, by + 6, { align: 'center', color: on ? 'o' : 'w' });

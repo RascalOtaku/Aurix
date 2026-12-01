@@ -1297,6 +1297,12 @@ function stateHash(R) {
     eq(N(Object.assign({}, SILAS, { rank: 3 })), null, 'one trick per rank'); eq(N(Object.assign({}, SILAS, { traits: ['eye', 'eye'] })), null, 'no trick twice');
     eq(N(Object.assign({}, SILAS, { rank: 1.5, traits: ['eye'] })), null); eq(N(Object.assign({}, SILAS, { traits: ['eye', 'wings'] })), null); eq(N(null), null);
     eq(SD.Feud.call(SILAS), 'SNAKE-EYE');
+    // the poster's wave is the one he really comes on: a boss's wave pushes him to the next
+    for (const id of SD.MAP_ORDER) for (let rank = 1; rank <= 5; rank++) {
+      const F0 = { name: 'X "Y" Z', kind: 'outlaw', rank, traits: SD.FEUD.ORDER.slice(0, rank) }, Rr = new SD.Run({ mode: 'story', seed: 2, map: id, feud: F0 });
+      let n = 0; while (Rr.feudAt < 0 && n++ < 12) Rr.nextWave();
+      eq(Rr.wave, SD.Feud.arrives(F0, id), id + ' rank ' + rank);
+    }
     eq(new SD.Run({ mode: 'daily', seed: 3, feud: SILAS }).feud, null, 'never on a daily'); eq(new SD.Run({ mode: 'contract', contract: SD.CONTRACTS[0].id, feud: SILAS }).feud, null);
     eq(new SD.Run({ mode: 'endless', seed: 3, feud: SILAS }).feud.name, SILAS.name, 'endless nights too');
     const plain = new SD.Run({ mode: 'story', seed: 5 }), R = new SD.Run({ mode: 'story', seed: 5, feud: SILAS }), ev = [];
@@ -1335,6 +1341,14 @@ function stateHash(R) {
     let x = SD.Feud.after(R, false); eq(x.k, 'born'); eq(x.f.kind, 'outlaw'); eq(x.f.rank, 1); eq(JSON.stringify(x.f.traits), '["eye"]');
     const F = SD.Feud.live(); eq(F.name, x.f.name); assert(/^[A-Z]+ "[A-Z -]+" [A-Z]+$/.test(F.name), F.name);
     eq(SD.Feud.forRun('story').name, F.name); eq(SD.Feud.forRun('daily'), null);
+    // a boss or a turret that shoots you dead starts nothing, even with an outlaw standing right there
+    for (const k of ['reynolds', 'turret']) {
+      clearFeud(); const B = fresh({ seed: 14 }), by = B.spawnEnemy('rustler', B.p.x + 20, B.p.y), boss = B.spawnEnemy(k, B.p.x + 150, B.p.y); by.spawnT = boss.spawnT = 0;
+      B.p.hp = 1; B.hurtBy = boss.id; B.hurtPlayer(5, boss.x, boss.y); B.hurtBy = 0; eq(B.killer, boss.id); eq(SD.Feud.after(B, false), null, k + ' gets no feud, and nor does the bystander');
+    }
+    // the one who did it counts even when he is gone by the end screen
+    clearFeud(); const V = fresh({ seed: 15 }), bm = V.spawnEnemy('bomber', V.p.x + 40, V.p.y); bm.spawnT = 0; V.p.hp = 1; V.hurtBy = bm.id; V.hurtPlayer(5, bm.x, bm.y); V.hurtBy = 0;
+    V.enemies = []; eq(SD.Feud.after(V, false).f.kind, 'bomber');
     // a fall with nobody to blame starts nothing
     const Q = fresh({ seed: 9 }); Q.p.hp = 1; Q.hurtPlayer(5, Q.p.x, Q.p.y); assert(Q.dead); eq(Q.killer, 0);
     clearFeud(); eq(SD.Feud.after(Q, false), null); SD.store.set('feud', F);

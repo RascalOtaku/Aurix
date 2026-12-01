@@ -175,7 +175,7 @@ SD.UI = {
     this.bigText('SUNDOWN', SD.W / 2, 56, 'o', 3, 'center');
     const m = SD.map(G.mapId);
     R.text(m.blurb, SD.W / 2, 118, { align: 'center', color: m.era === '2089' ? 'c' : m.era === 'seam' ? 'm' : 'd' });
-    const items = this.titleItems(), lh = items.length > 14 ? 12 : 13;
+    const items = this.titleItems(), lh = items.length >= 14 ? 12 : 13;
     R.panel(SD.W / 2 - 150, 129, 300, items.length * lh + 10, { corner: m.era === '2089' ? '#3ce0ff' : m.era === 'seam' ? '#ff3ec8' : '#ffd166' });
     this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh });
     const act = (items[this.sel] || {}).act, ty = 129 + items.length * lh + 16, K = SD.KEEPSAKES[SD.Ledger.worn()];

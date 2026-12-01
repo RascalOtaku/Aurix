@@ -380,7 +380,7 @@ SD.Run.prototype = {
       p.downBy = R.hurtBy || 0;               // who did it: bookkeeping that bad blood reads after the night
       p.hp = 0; p.down = true; p.reviveT = 0; p.focusing = false; p.fanQ = 0; p.dashT = 0;
       if (wasF && !R.anyFocus()) R.emit('focusOff');
-      if (R.players.every(q => q.down)) { R.dead = true; R.killer = p.downBy; R.emit('playerDie', p); R.hitstop = 0.2; }
+      if (R.players.every(q => q.down)) { R.dead = true; R.killer = p.downBy; R.killerE = R.killer ? R.enemies.find(x => x.id === R.killer) || null : null; R.emit('playerDie', p); R.hitstop = 0.2; }
       else { R.emit('playerDown', p); R.hitstop = 0.12; }
     }
     return true;

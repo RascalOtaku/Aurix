@@ -36,8 +36,8 @@ async function main() {
       }
     }
     if (R.dead) deaths[R.wave] = (deaths[R.wave] || 0) + 1;
-    if (R.feudDown) feudDown++; else if (R.dead && R.feudE && R.killer === R.feudE.id) feudKill++;
     else if (!R.won) { stuck.push({ seed: 1000 + i * 7919, wave: R.wave, phase: R.phase, left: R.queue.length, alive: R.enemies.filter(e => !e.dead).map(e => e.kind + '@' + (e.x | 0) + ',' + (e.y | 0)) }); }
+    if (R.feudDown) feudDown++; else if (R.dead && R.feudE && R.killer === R.feudE.id) feudKill++;
     ends.push({ wave: R.wave, won: R.won, score: R.score, kills: R.kills, acc: R.shots ? R.hits / R.shots : 0, downs });
   }
   const won = ends.filter(e => e.won).length, avg = k => (ends.reduce((a, e) => a + e[k], 0) / ends.length);
