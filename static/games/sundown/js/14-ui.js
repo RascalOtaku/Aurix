@@ -559,7 +559,7 @@ SD.UI = {
     this.prevDown = SD.input.mouse.down; this.campSel = 0;
     const T = SD.Trail.live(); if (!T) return;
     const open = SD.Trail.open(T); this.campSel = T.offer ? 0 : open[Math.floor(open.length / 2)];
-    this.campNote = null;
+    this.campNote = T.riding && T.riding.leg === T.leg ? { text: 'THIS LEG WAS LEFT HALF RIDDEN. THE TRAIL MAKES YOU RIDE IT AGAIN.', color: 'o' } : null;
     if (res && res.trail && !res.trail.done) {
       const k = res.trail.kind, line = k === 'doc' ? 'THE DOC PATCHED YOU UP: FULL HEALTH, AND FIFTEEN MORE.' : k === 'bank' ? 'THE BANK PAID OUT A HUNDRED AND FIFTY DOLLARS.' : k === 'boon' ? 'PICK ONE BOON TO CARRY.' : '';
       this.campNote = { text: 'LEG ' + (res.trail.leg + 1) + ' RIDDEN FOR ' + res.score + '. ' + line, color: 'g' };
@@ -650,7 +650,7 @@ SD.UI = {
       return;
     }
     const L = SD.TRAIL_LEGS[T.leg];
-    R.text(this.campNote ? this.campNote.text : 'LEG ' + (T.leg + 1) + ' OF ' + SD.Trail.LEGS + ': ' + L.name + '. PICK THE FORK YOU RIDE.', SD.W / 2, 34, { align: 'center', color: this.campNote ? 'g' : 'w' });
+    R.text(this.campNote ? this.campNote.text : 'LEG ' + (T.leg + 1) + ' OF ' + SD.Trail.LEGS + ': ' + L.name + '. PICK THE FORK YOU RIDE.', SD.W / 2, 34, { align: 'center', color: this.campNote ? this.campNote.color || 'g' : 'w' });
     this.drawRoute(T, 56, true);
     // the fork picked: where it goes, what it asks, what it pays
     const j = this.campSel, X = 18, Y = 162, Wd = SD.W - 36;
@@ -723,7 +723,7 @@ SD.UI = {
     else if (a === 'ghost') SD.Ghost.set(!SD.Ghost.on());   // off hides it now; on brings it back if this night has one
     else if (a === 'restart') G.start(G.mode);
     else if (a === 'quit') G.toTitle();
-    else if (a === 'giveup') G.finish(false);
+    else if (a === 'giveup') { G.pending = null; G.finish(false); }   // a death or a dawn already queued must not finish the leg a second time
   },
   drawPause() {
     const R = SD.R; this.hits = [];
