@@ -295,6 +295,14 @@ SD.Game = {
     on('seamCross', () => { if (G.throttle('cross', 0.12)) A.play('glitch', 0.5); });
     on('seamSide', () => { const R = G.run; if (R && R.phase === 'wave' && !(R.boss && !R.boss.dead)) A.music(R.map.music(R)); });
     on('seamKill', () => { if (G.throttle('seamk', 0.2)) A.play('crit', 0.6); });
+    // the Iron Horse (Act IV): a whistle for a tunnel, the mountain taking riders, a coupling giving
+    on('railWhistle', T => { A.play('whistle'); G.say('TUNNEL AHEAD', T.rift ? 'THE FAR END IS IN THE OTHER CENTURY. STAY ON THE ROOF' : 'GET OFF THE GROUND OR MEET THE MOUNTAIN', { color: T.rift ? 'm' : 'o', dur: 2.6, big: false }); });
+    on('railTunnel', () => { shake(4); SD.input.rumble(0.4, 300); });
+    on('railSmash', () => { shake(3); if (G.throttle('smash', 0.08)) A.play('explode', 0.45); });
+    on('railEra', () => { const R = G.run; if (R && R.phase === 'wave' && !(R.boss && !R.boss.dead)) A.music(R.map.music(R)); });
+    on('railCutWarn', i => { A.play('clank', 0.7); G.say('THE COUPLING IS GIVING', 'GET OFF ' + SD.RAIL.NAMES[i] + ' BEFORE IT GOES', { color: 'r', dur: 3, big: false }); });
+    on('railCut', i => { A.play('clank'); shake(10); G.say(SD.RAIL.NAMES[i] + ' IS LOST', 'FIGHT ON TOWARD THE ENGINE', { color: 'o', dur: 2.2, big: false }); });
+    on('railJump', () => { A.play('dash'); });
     on('shot', (k, w) => {
       A.play(w.sfx, k === 'arc' ? 0.55 : 1); shake(w.kick * 0.55);
       if (w.after) G.after(0.22, () => A.play(w.after, 0.6));
@@ -397,7 +405,7 @@ SD.Game = {
 
     const rift = W.rift.on, M = W.map;
     Rr.clear(M.clear(R));
-    Rr.tiles(W);
+    if (M.floor) M.floor(G, R, Rr); else Rr.tiles(W);   // the Iron Horse draws its own ground, going by
     const g = Rr.g, ox = Rr.ox(), oy = Rr.oy();
 
     // decals: scorch marks and blood soak into the ground
@@ -414,7 +422,7 @@ SD.Game = {
 
     // depth-sorted world
     for (const pr of W.props) {
-      if (pr.dead || !Rr.onScreen(pr.x, pr.y, 140)) continue;
+      if (pr.dead || pr.def.hidden || !Rr.onScreen(pr.x, pr.y, 140)) continue;
       const s = SD.assets.sheet(pr.sprite);
       const col = s && s.cols > 1 ? Math.floor(t * (pr.name === 'Campfire' ? 10 : 6) + pr.id) % s.cols : 0;
       const o = { flash: pr.flash > 0 ? 0.8 : 0 };

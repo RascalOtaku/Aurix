@@ -20,6 +20,19 @@ weather change with you. A kill on the line itself pays double score and double 
 laid out fresh from each night's seed, so no two nights on the seam are the same street. Jim
 Reynolds rides in at 11 PM, and the last hour brings the Revenant and MARSHAL-7 together, a bar each.
 
+**Act IV: The Iron Horse, 1864 / 2089.** The fourth map on the title. The night is fought on the
+roof of a train running flat out across the territory: five cars, caboose to engine, with gangways
+between them and the ground streaming past on both sides. You cannot leave the roof, but the riders
+can: they gallop alongside, shoot from the ground and climb aboard. Every so often the whistle
+blows, and a tunnel comes down the train from the engine back. Anyone still out on the ground when
+the mountain reaches them is gone (it pays like any kill), and inside it is dark but for the car
+lanterns. At nine and again at one the rear coupling groans; six seconds later that car is lost with whatever
+is on it, so the fight moves up toward the engine. After midnight every tunnel goes through time:
+the train goes in in one century and comes out in the other, and so do the outlaws on it and the
+cargo on the roof. Coin thrown off the train blows back aboard to you; whiskey and dynamite that
+land on the ground are left behind. Jim Reynolds catches up at 11 PM, and in the last hour the
+Revenant climbs over the back rail.
+
 **Posse of two.** Pick POSSE OF TWO on the title (second row) and a friend rides with you on the
 same screen. Player one keeps the keyboard and mouse (or the first pad), player two takes a
 controller. Each of you has your own health, dynamite, dash and focus; the purse, the gun rack and
@@ -38,7 +51,7 @@ rules on Rainwire for ten waves. Four stars open CUSTOM NIGHT: pick any of the e
 story or endless, and the score multiplier moves with each one (records are kept per set of rules).
 The Daily Ride now blows an ill wind: one of the rules, the same for everyone that day.
 
-**The Ledger.** Thirty feats, written down the first time you pull them off and kept for good:
+**The Ledger.** Thirty-two feats, written down the first time you pull them off and kept for good:
 reach dawn without buying whiskey, clear a wave without taking a hit, drop five outlaws with one stick
 of dynamite (chains count), ten kills in one stretch of focus, each boss, a combo of forty, and some
 that count up across every night (a thousand outlaws, five rescues as a posse, three Daily Rides).
@@ -55,7 +68,7 @@ on any other night the town is new, so only the pace line shows. The ghost never
 it earns no feats, and a night ridden with it plays back exactly. Turn it off under GHOST OF YOUR BEST
 in the pause menu.
 
-**The Long Trail.** THE LONG TRAIL on the title is one long night ridden across all three towns, in
+**The Long Trail.** THE LONG TRAIL on the title is one long night ridden across the first three towns, in
 five legs of two hours each: dusk, nightfall, eleven o'clock, zero hour and the hours before dawn.
 Between legs you make camp, and the route forks three ways, one fork to a town. You can only cross to
 the next fork or one either side of it, so a route is planned, not picked. Some forks offer a boon
@@ -198,11 +211,12 @@ static/games/sundown/
   js/21-seam.js     Act III: the seam, the town it cuts through (laid out from the seed), its waves
   js/22-trail.js    the Long Trail: the forked route, camps, boons, and what rides from leg to leg
   js/23-duel.js     Showdown: the duel's own small sim, the eight rivals, the ladder and the street
+  js/24-rail.js     Act IV, the Iron Horse: the train, the tunnels, the lost cars and the country going by
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           70 headless tests
+  test.js           73 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
@@ -222,7 +236,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 70 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 73 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
@@ -277,3 +291,8 @@ playback as `verify.js` before it accepts a score, so a score only counts if its
 replay ridden under rules other than the poster has now (the game itself still plays such a replay).
 
 It needs a human playtest; the numbers to change are all in `js/10-data.js`.
+
+The Iron Horse, twelve story runs at each skill: at 0.3 the bot reaches dawn in 8 of 12, at 1.0 in 10
+of 12, the same as the Seam. The narrow roof makes Jim Reynolds' charge the hardest hit of the night,
+and the Revenant is the wall. Before coin was thrown back aboard, money lost to the ground starved the
+saloon and the bot reached dawn in 2 of 12, so the wind is doing real work.

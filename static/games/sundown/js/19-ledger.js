@@ -54,6 +54,9 @@ SD.FEATS = [
   { id: 'dawnseam', name: 'BOTH CENTURIES',    line: 'REACH DAWN ON THE SEAM.' },
   { id: 'online',   name: 'ON THE LINE',       line: 'TEN KILLS ON THE SEAM ITSELF IN ONE NIGHT.' },
   { id: 'twoatonce', name: 'TWO AT ONCE',      line: 'PUT DOWN BOTH OF THE LAST HOUR\'S BOSSES ON THE SEAM.' },
+  // Act IV
+  { id: 'dawnrail', name: 'END OF THE LINE',   line: 'REACH DAWN ON THE IRON HORSE.' },
+  { id: 'mountain', name: 'MIND THE MOUNTAIN', line: 'LET ONE TUNNEL TAKE FIVE RIDERS OFF THE GROUND.' },
   // the long trail
   { id: 'trailend', name: 'THE LONG TRAIL',    line: 'RIDE ALL FIVE LEGS OF THE LONG TRAIL TO DAWN.' },
   { id: 'quickhand', name: 'QUICKEST IN TWO CENTURIES', line: 'OUTDRAW MARSHAL-7 IN A SHOWDOWN.' },
@@ -125,6 +128,7 @@ SD.Ledger = {
     on('revive', R => { if (R.phase !== 'clear') this.bump('revives'); });
     on('markedDown', () => this.bump('marked'));
     on('seamKill', () => { if (++this.T.seamKills >= 10) this.award('online'); });
+    on('railSmash', (R, e, n) => { if (n >= 5) this.award('mountain'); });
   },
   // lifetime kills are kept a wave at a time, not on every kill
   flush() { const T = this.T; if (T && T.kills) { const n = T.kills; T.kills = 0; this.bump('kills', n); } },
@@ -137,7 +141,7 @@ SD.Ledger = {
     const dawn = res.won && R.goal >= 10 && R.mode !== 'daily' && R.mode !== 'contract' && R.mode !== 'trail';
     if (res.trail && res.trail.done && !res.trail.dead) { this.award('trailend'); if (res.trail.towns >= 3) this.award('threetowns'); }
     if (dawn) {
-      this.award(R.mapId === 'rainwire' ? 'dawn2089' : R.mapId === 'seam' ? 'dawnseam' : 'dawn1864');
+      this.award(R.mapId === 'rainwire' ? 'dawn2089' : R.mapId === 'seam' ? 'dawnseam' : R.mapId === 'rail' ? 'dawnrail' : 'dawn1864');
       if (!T.whiskey) this.award('teetotal');
       if (!T.gun) this.award('oldiron');
       if (R.np > 1) this.award('posse');

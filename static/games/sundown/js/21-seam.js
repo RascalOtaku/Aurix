@@ -35,6 +35,13 @@ SD.Seam = {
     p.maxHp = p.def.hp || 0; p.hp = p.maxHp ? Math.max(1, Math.round(p.maxHp * frac)) : 0;
     return true;
   },
+  // an outlaw changes century: the same wounds, the other century's gun (the Iron Horse's tunnels use this too)
+  turn(R, e, to) {
+    const frac = e.hp / e.maxHp, d = SD.ENEMIES[to];
+    e.kind = to; e.d = d; e.r = d.r; e.maxHp = Math.round(e.maxHp / SD.ENEMIES[SD.SEAM_PAIRS[to]].hp * d.hp); e.hp = Math.max(1, e.maxHp * frac);
+    e.face = null; e.shieldUp = false; e.shieldA = null; e.burst = 0; e.flash = 0.15; e.crossed = (e.crossed || 0) + 1;
+    R.emit('seamCross', e);
+  },
   update(W, R, dt) {
     const s = W.seam, w = W.w;
     s.t += dt;
@@ -57,10 +64,7 @@ SD.Seam = {
       if (e.dead || e.boss || e.spawnT > 0) continue;
       const side = SD.Seam.side(W, e.x, e.y), to = SD.SEAM_PAIRS[e.kind];
       if (!to || SD.SEAM_ERA(e.kind) === side) continue;
-      const frac = e.hp / e.maxHp, d = SD.ENEMIES[to];
-      e.kind = to; e.d = d; e.r = d.r; e.maxHp = Math.round(e.maxHp / SD.ENEMIES[SD.SEAM_PAIRS[to]].hp * d.hp); e.hp = Math.max(1, e.maxHp * frac);
-      e.face = null; e.shieldUp = false; e.shieldA = null; e.burst = 0; e.flash = 0.15; e.crossed = (e.crossed || 0) + 1;
-      R.emit('seamCross', e);
+      SD.Seam.turn(R, e, to);
     }
     // the player's side picks the music and the weather
     if (R) { const side = SD.Seam.side(W, R.p.x, R.p.y); if (side !== s.pside) { const was = s.pside; s.pside = side; if (was) R.emit('seamSide', side); } }

@@ -588,7 +588,7 @@ SD.UI = {
     if (go === 3) { SD.Trail.clear(); G.toTitle(); this.toast('THE TRAIL IS LEFT BEHIND', 'o'); return; }
     G.start('trail', { fork: go });
   },
-  TOWN: { sundown: 'SUNDOWN', rainwire: 'RAINWIRE', seam: 'THE SEAM' },
+  TOWN: { sundown: 'SUNDOWN', rainwire: 'RAINWIRE', seam: 'THE SEAM', rail: 'THE IRON HORSE' },
   eraCol(map) { const e = SD.map(map).era; return e === '2089' ? '#3ff0ff' : e === 'seam' ? '#ff3ec8' : '#ff9a3c'; },
   // the map of the whole night: five legs across, three forks down, lines where you can ride on
   drawRoute(T, y0, live) {

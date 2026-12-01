@@ -1,5 +1,5 @@
 // Screenshots and a demo GIF, rendered headlessly through the real draw code.
-//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse, replays, the board, the ledger)
+//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse, replays, the board, the ledger, every act)
 //   node shot.js --gif        -> also out/demo.gif and out/demo.mp4 (needs ffmpeg on PATH)
 'use strict';
 const fs = require('fs');
@@ -191,6 +191,21 @@ async function main() {
   SD.Duel.start(G, 'null', 4); while (!(Dd().phase === 'stand')) G.stepFrame(SD.DT, SD.blankInput()); Dd().fx.push({ k: 'dravv', t: 0.1, life: 0.6 }); G.draw(); save('48-showdown-dravv');
   while (Dd().phase !== 'over') G.stepFrame(SD.DT, SD.blankInput()); for (let i = 0; i < 30; i++) G.stepFrame(SD.DT, SD.blankInput()); G.draw(); save('49-showdown-over');
   G.duel = null; G.toTitle(); SD.store.set('duel.beat', 0); SD.store.set('duel.draw', 0);
+
+  // act IV: the Iron Horse. The title, a fight on the roof, a tunnel coming down the train, the dark inside it,
+  // a car coming loose, the far side of a tunnel through time, and the last hour's boss
+  SD.Ghost.set(false); G.setPlayers(1); G.setMap('rail'); G.toTitle(); SD.UI.sel = 0; G.t = 40; G.draw(); save('50-title-rail');
+  G.start('story', {}); SD.input.mode = 'kb';
+  play(60, { god: true, until: R => R.wave >= 2 && R.phase === 'wave' && R.enemies.filter(e => !e.dead).length >= 4 }); G.draw(); save('51-rail-roof');
+  play(120, { god: true, until: R => R.world.rail.tun && R.world.rail.tun.go && Math.abs(R.world.rail.tun.mouth - R.p.x) < 200 }); G.draw(); save('52-rail-tunnel');
+  play(20, { god: true, until: R => R.world.rail.dim > 0.9 }); G.draw(); save('53-rail-dark');
+  while (G.run.wave < 4) play(60, { god: true, stopAtShop: true }) && (brain.shop(G.run), G.state = 'play', G.run.leaveShop());
+  play(60, { god: true, until: R => R.world.rail.cut && R.world.rail.cut.t > 1.2 && Math.abs(SD.Rail.x1(R.world.rail.first) - R.p.x) < 280 }); G.draw(); save('54-rail-coupling');
+  while (G.run.wave < 8) play(60, { god: true, stopAtShop: true }) && (brain.shop(G.run), G.state = 'play', G.run.leaveShop());
+  play(200, { god: true, until: R => R.world.rail.era === 'b' && R.phase === 'wave' && R.enemies.filter(e => !e.dead).length >= 4 }); G.draw(); save('55-rail-2089');
+  while (G.run.wave < 10) play(60, { god: true, stopAtShop: true }) && (brain.shop(G.run), G.state = 'play', G.run.leaveShop());
+  play(60, { god: true, until: R => R.boss && R.phaseT > 4 && Math.abs(R.boss.x - R.p.x) < 260 && Math.abs(R.boss.y - R.p.y) < 140 }); G.draw(); save('56-rail-revenant');
+  G.toTitle(); G.setMap('sundown'); SD.Ghost.set(true);
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
