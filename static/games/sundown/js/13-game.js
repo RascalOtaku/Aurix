@@ -17,6 +17,7 @@ SD.Game = {
     const cu = SD.store.get('custom', null) || {};
     this.custom = { base: cu.base === 'endless' ? 'endless' : 'story', mut: SD.normMut(cu.mut) };
     this.wire();
+    if (SD.Ledger) SD.Ledger.wire();
     this.toTitle();
   },
 
@@ -29,10 +30,12 @@ SD.Game = {
     let seed = (Date.now() & 0x7fffffff) >>> 0;
     if (mode === 'daily') { this.daily = SD.dailySeed(); seed = this.daily.seed; }
     this.quiet = false;
+    if (SD.Ledger) SD.Ledger.news = [];   // a feat from the last night's end does not ride into this one
     this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.carry = null; this.carry2 = null;
     const day = this.daily && mode === 'daily' ? this.daily.key : 0, C = mode === 'contract' ? SD.contract(o.contract) : null;
     const mut = mode === 'daily' ? SD.dailyMut(day) : C ? C.mut : (o.mut || []);
-    this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut });
+    const keep = SD.Ledger && SD.keepAllowed(mode) ? SD.Ledger.worn() : null;   // the keepsake you wear, on a story or endless night
+    this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut, keep });
     this.replay = null;
     SD.input.coop = this.players === 2;
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
@@ -44,6 +47,7 @@ SD.Game = {
     SD.UI.onStart && SD.UI.onStart(this);
   },
   toTitle() {
+    if (SD.Ledger) SD.Ledger.flush();   // a night left from the pause menu still counts its kills
     this.quiet = true; SD.input.coop = false; this.replay = null; this.idle = 0; this.hurtV = this.whiteout = this.focusV = 0;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
     this.quiet = false;
@@ -61,7 +65,7 @@ SD.Game = {
   scoreKey(R) {
     if (R.contract) return 'contract.' + R.contract;
     const k = SD.bestKey(R.mapId, R.mode, this.daily ? this.daily.key : 0, R.np);
-    return R.mode !== 'daily' && R.mut.length ? k + '.mut.' + R.mut.join('+') : k;
+    return (R.mode !== 'daily' && R.mut.length ? k + '.mut.' + R.mut.join('+') : k) + (R.keep ? '.keep.' + R.keep : '');
   },
   finish(won) {
     const R = this.run, key = this.scoreKey(R);
@@ -72,7 +76,8 @@ SD.Game = {
     const runs = SD.store.get('runs', 0); SD.store.set('runs', runs + 1);
     if (won && this.mode === 'story') SD.store.set(SD.beatKey(R.mapId), true);
     if (R.contract) { res.contract = R.contract; res.bounty2 = SD.Bounty.record(SD.contract(R.contract), won, R.score); }
-    res.mut = R.mut.slice(); res.goal = R.goal;
+    res.mut = R.mut.slice(); res.goal = R.goal; res.keep = R.keep;
+    res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     // keep the night: always as the last run, and as a best when it beat the old one
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
     if (rep) { SD.Replay.save('last', rep); if (res.newBest) SD.Replay.save('best.' + key, rep, 'BEST'); }

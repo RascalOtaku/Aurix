@@ -4,7 +4,7 @@
 
 SD.UI = {
   screen: 'title', sel: 0, hits: [], prevDown: false, shopSel: 0, shopMsg: null, quip: 0, endSel: 0, pauseSel: 0, big: {},
-  repSel: 0, repAct: 0, msg: null, boardSel: 0, custSel: 0,
+  repSel: 0, repAct: 0, msg: null, boardSel: 0, custSel: 0, ledCol: 0, ledSel: [0, 0],
 
   /* ------------------------------------------------------------------ shared */
   openTitle() { this.screen = 'title'; this.sel = 2; }, // rows 0 and 1 pick the map and the posse; Enter on arrival still starts the story
@@ -14,7 +14,12 @@ SD.UI = {
   openEnd(G, res) {
     this.prevDown = SD.input.mouse.down; this.endSel = 0;
     const b = res && res.bounty2;
-    if (b && b.opened.length) this.toast('NEW ON THE BOARD: ' + b.opened.join(', '), 'g');
+    // one toast for the end screen: new posters and new keepsakes share it, so neither hides the other
+    const news = [];
+    if (b && b.opened.length) news.push('NEW ON THE BOARD: ' + b.opened.join(', '));
+    const k = res && res.ledger && res.ledger.keeps;
+    if (k && k.length) news.push('NEW KEEPSAKE: ' + k.map(id => SD.KEEPSAKES[id].name).join(', ') + '. WEAR IT FROM THE LEDGER');
+    if (news.length) this.toast(news.join('\n'), k && k.length && !(b && b.opened.length) ? 'c' : 'g');
   },
 
   // menu navigation shared by every screen. items: [{label, act, disabled?}]
@@ -36,8 +41,8 @@ SD.UI = {
   toast(text, color) { this.msg = { text, color: color || 'g', t: SD.Game.t }; },
   drawToast(G, y) {
     const m = this.msg; if (!m) return;
-    const age = G.t - m.t; if (age > 3.5) { this.msg = null; return; }
-    SD.R.text(m.text, SD.W / 2, y, { align: 'center', color: m.color, alpha: Math.min(1, (3.5 - age) * 2) });
+    const lines = m.text.split('\n'), life = 3.5 + (lines.length - 1) * 1.5, age = G.t - m.t; if (age > life) { this.msg = null; return; }
+    lines.forEach((l, i) => SD.R.text(l, SD.W / 2, y - (lines.length - 1 - i) * 11, { align: 'center', color: m.color, alpha: Math.min(1, (life - age) * 2) }));
   },
 
   update(G, inp) {
@@ -86,7 +91,7 @@ SD.UI = {
 
   /* ------------------------------------------------------------------ title, controls, credits */
   titleItems() {
-    const d = SD.dailySeed(), m = SD.map(SD.Game.mapId), n = SD.Game.players, best = k => SD.store.get(k, 0), bk = mode => SD.bestKey(m.id, mode, d.key, n);
+    const d = SD.dailySeed(), m = SD.map(SD.Game.mapId), n = SD.Game.players, best = k => SD.store.get(k, 0), bk = mode => SD.bestKey(m.id, mode, d.key, n) + SD.Ledger.suffix(mode);
     const pads = SD.input.pads().length;
     return [
       { label: '<  ' + m.act + ': ' + m.name + ', ' + m.year + '  >', act: 'map', right: SD.store.get(SD.beatKey(m.id), false) ? 'DAWN' : '', rightColor: 'g' },
@@ -97,6 +102,7 @@ SD.UI = {
       { label: 'BOUNTY BOARD', act: 'board', right: SD.Bounty.total() + '/' + SD.Bounty.max(), rightColor: 'y', star: true },
       { label: 'CUSTOM NIGHT', act: 'custom', disabled: !SD.Bounty.customOpen(),
         right: SD.Bounty.customOpen() ? (SD.Game.custom.mut.length ? SD.Game.custom.mut.length + (SD.Game.custom.mut.length > 1 ? ' RULES' : ' RULE') : 'SET THE RULES') : 'NEEDS ' + SD.Bounty.CUSTOM_NEED + ' STARS', rightColor: SD.Bounty.customOpen() ? 'c' : 'd' },
+      (k => ({ label: 'THE LEDGER', act: 'ledger', right: k ? 'WEARING ' + SD.KEEPSAKES[k].tag : SD.Ledger.count() + '/' + SD.FEATS.length + ' FEATS', rightColor: k ? 'c' : 'g' }))(SD.Ledger.worn()),
       { label: 'REPLAYS', act: 'replays', right: (n => n ? n + ' SAVED' : '')(SD.Replay.list().length) },
       { label: 'CONTROLS', act: 'controls' },
       { label: 'CREDITS', act: 'credits' },
@@ -106,6 +112,7 @@ SD.UI = {
     if (this.screen === 'replays') return this.updateReplays(G, inp);
     if (this.screen === 'board') return this.updateBoard(G, inp);
     if (this.screen === 'custom') return this.updateCustom(G, inp);
+    if (this.screen === 'ledger') return this.updateLedger(G, inp);
     if (this.screen !== 'title') {
       const pt = this.pointer(inp);
       if (inp.back || inp.confirm || pt.click) { this.screen = 'title'; SD.audio.play('select'); }
@@ -126,6 +133,7 @@ SD.UI = {
       if (a === 'controls' || a === 'credits') { this.screen = a; return; }
       if (a === 'replays') { this.openReplays(G); return; }
       if (a === 'board') { this.openBoard(); return; }
+      if (a === 'ledger') { this.openLedger(); return; }
       if (a === 'custom') { if (items[go].disabled) { SD.audio.play('deny'); this.toast('EARN ' + SD.Bounty.CUSTOM_NEED + ' STARS ON THE BOUNTY BOARD TO OPEN THIS', 'o'); } else this.openCustom(); return; }
       if (a === 'map') { this.pickMap(G, 1); return; }
       if (a === 'players') { G.setPlayers(3 - G.players); return; }
@@ -145,6 +153,7 @@ SD.UI = {
     if (this.screen === 'replays') return this.drawReplays(G);
     if (this.screen === 'board') return this.drawBoard(G);
     if (this.screen === 'custom') return this.drawCustom(G);
+    if (this.screen === 'ledger') return this.drawLedger(G);
     if (this.screen === 'controls') return this.drawControls();
     if (this.screen === 'credits') return this.drawCredits();
     const t = G.t;
@@ -154,16 +163,20 @@ SD.UI = {
     const m = SD.map(G.mapId);
     R.text(m.blurb, SD.W / 2, 118, { align: 'center', color: m.era === '2089' ? 'c' : 'd' });
     const items = this.titleItems();
-    R.panel(SD.W / 2 - 150, 129, 300, items.length * 14 + 10, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
-    this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh: 14 });
-    const act = (items[this.sel] || {}).act, ty = 129 + items.length * 14 + 16;
+    R.panel(SD.W / 2 - 150, 129, 300, items.length * 13 + 10, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
+    this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh: 13 });
+    const act = (items[this.sel] || {}).act, ty = 129 + items.length * 13 + 16, K = SD.KEEPSAKES[SD.Ledger.worn()];
     if (act === 'daily') { // the day's ill wind
       const M = SD.MUTATORS[SD.dailyMut(SD.dailySeed().key)[0]];
       R.text("TODAY'S ILL WIND: " + M.name, SD.W / 2, ty, { align: 'center', color: 'o' });
       R.text(M.line, SD.W / 2, ty + 11, { align: 'center', color: 'd' });
+    } else if (K && (act === 'story' || act === 'endless' || act === 'ledger')) { // what the keepsake you wear does
+      R.text('YOU WEAR THE ' + K.name + (act === 'ledger' ? ' INTO STORY AND ENDLESS NIGHTS' : ''), SD.W / 2, ty, { align: 'center', color: 'c' });
+      R.text(K.line, SD.W / 2, ty + 11, { align: 'center', color: 'd' });
     } else {
       const tip = G.players === 2 && this.sel <= 1 ? 'P1: KEYBOARD AND MOUSE (OR THE FIRST PAD)   P2: A CONTROLLER' : act === 'board' ? 'TWELVE WANTED POSTERS, EACH A NIGHT WITH ITS OWN RULES. EARN STARS, OPEN MORE.'
-        : act === 'custom' ? 'PICK ANY OF THE ELEVEN RULES AND RIDE THE STORY OR THE ENDLESS NIGHT UNDER THEM' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
+        : act === 'custom' ? 'PICK ANY OF THE ELEVEN RULES AND RIDE THE STORY OR THE ENDLESS NIGHT UNDER THEM'
+        : act === 'ledger' ? 'EVERY FEAT YOU PULL OFF IS WRITTEN DOWN. SOME EARN A KEEPSAKE TO CARRY.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
       R.text(tip, SD.W / 2, ty, { align: 'center', color: G.players === 2 && this.sel <= 1 ? 'c' : 'd' });
     }
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
@@ -410,6 +423,86 @@ SD.UI = {
     this.drawToast(G, B.y + H + 8);
   },
 
+  /* ------------------------------------------------------------------ the ledger */
+  openLedger() { this.screen = 'ledger'; this.ledCol = 0; this.ledSel = [0, Math.max(0, SD.KEEP_ORDER.indexOf(SD.Ledger.worn()) + 1)]; this.prevDown = SD.input.mouse.down; },
+  // the keepsake rows: wear nothing, then each keepsake
+  ledgerKeeps() { return [null].concat(SD.KEEP_ORDER); },
+  LEDGER: { x: 22, y: 58, w: 300, h: 226, kx: 334, lh: 13, show: 16 },
+  wearKeep(k) {
+    if (k && !SD.Ledger.unlocked(k)) { SD.audio.play('deny'); this.toast('PULL OFF ' + SD.keepFeat(k).name + ' TO EARN THIS', 'o'); return; }
+    SD.Ledger.wear(k); SD.audio.play('select');
+    this.toast(k ? 'YOU WEAR THE ' + SD.KEEPSAKES[k].name + ' INTO STORY AND ENDLESS NIGHTS' : 'YOU RIDE WITH NOTHING EXTRA', k ? 'c' : 'd');
+  },
+  updateLedger(G, inp) {
+    const n = [SD.FEATS.length, this.ledgerKeeps().length];
+    if (inp.back) { this.screen = 'title'; SD.audio.play('select'); return; }
+    if (inp.left || inp.right) { this.ledCol = 1 - this.ledCol; SD.audio.play('blip', 0.5); }
+    const c = this.ledCol;
+    this.ledSel[c] = this.nav(inp, n[c], this.ledSel[c]);
+    // a click wears only the keepsake that was already picked; the first click picks it
+    const pt = this.pointer(inp), was = [this.ledCol, this.ledSel[1]];
+    if (pt.hover >= 0) { const i = this.hits[pt.hover].i; if (i < 100) { this.ledCol = 0; this.ledSel[0] = i; } else if (i >= 200) { this.ledCol = 1; this.ledSel[1] = i - 200; } }
+    if (pt.click) {
+      if (pt.hit < 0) return;
+      const i = this.hits[pt.hit].i;
+      if (i === 101) { this.screen = 'title'; SD.audio.play('select'); }
+      else if (i < 100) { this.ledCol = 0; this.ledSel[0] = i; SD.audio.play('blip', 0.5); }
+      else if (i >= 200 && was[0] === 1 && was[1] === i - 200) this.wearKeep(this.ledgerKeeps()[i - 200]);
+      else if (i >= 200) { this.ledCol = 1; this.ledSel[1] = i - 200; SD.audio.play('blip', 0.5); }
+      return;
+    }
+    if (inp.confirm) { if (this.ledCol === 1) this.wearKeep(this.ledgerKeeps()[this.ledSel[1]]); else { this.ledCol = 1; SD.audio.play('blip', 0.5); } }
+  },
+  fmtDate(ms) { const d = new Date(ms), p = v => (v < 10 ? '0' : '') + v; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); },
+  drawLedger(G) {
+    const R = SD.R, L = this.LEDGER, F = SD.Ledger.feats(), worn = SD.Ledger.worn(); this.hits = [];
+    this.shade(0.6);
+    R.text('THE LEDGER', L.x, 32, { scale: 2, color: 'y' });
+    R.text(SD.Ledger.count() + ' / ' + SD.FEATS.length + ' FEATS', SD.W - 22, 32, { align: 'right', scale: 2, color: 'g' });
+    // the feats, scrolled to keep the pick in view
+    R.panel(L.x, L.y, L.w, L.h, { corner: '#ffd166', alpha: 0.88 });
+    const sel0 = this.ledSel[0], top = SD.clamp(sel0 - L.show + 2, 0, Math.max(0, SD.FEATS.length - L.show));
+    SD.FEATS.slice(top, top + L.show).forEach((f, k) => {
+      const i = top + k, y = L.y + 8 + k * L.lh, on = this.ledCol === 0 && i === sel0, done = !!F[f.id], x = L.x + 12;
+      if (i === sel0) R.rect(x - 6, y - 3, L.w - 12, L.lh - 1, '#ffd166', on ? 0.16 : 0.07);
+      R.rect(x, y, 7, 7, '#000', 0.5); R.rect(x + 1, y + 1, 5, 5, done ? '#ffd166' : '#3a2a1a');
+      R.text(f.name, x + 12, y, { color: done ? (on ? 'y' : 'w') : on ? 'y' : 'd' });
+      const right = done ? (f.keep ? SD.KEEPSAKES[f.keep].tag : 'DONE') : f.stat ? Math.min(SD.Ledger.stat(f.stat), f.goal) + '/' + f.goal : f.keep ? SD.KEEPSAKES[f.keep].tag : '';
+      if (right) R.text(right, L.x + L.w - 10, y, { align: 'right', color: done ? (f.keep ? 'c' : 'g') : 'd' });
+      this.hitbox(x - 6, y - 3, L.w - 12, L.lh - 1, i);
+    });
+    if (top > 0) R.text('^', L.x + L.w / 2, L.y + 1, { align: 'center', color: 'd' });
+    if (top + L.show < SD.FEATS.length) R.text('MORE BELOW', L.x + L.w / 2, L.y + L.h - 11, { align: 'center', color: 'd' });
+    // the keepsakes, and the detail of whatever is picked
+    const X = L.kx, Wd = SD.W - 22 - X, keeps = this.ledgerKeeps(), sel1 = this.ledSel[1];
+    R.panel(X, L.y, Wd, L.h, { corner: '#3ff0ff', alpha: 0.88 });
+    R.text('KEEPSAKES: WEAR ONE', X + 8, L.y + 8, { color: 'c' });
+    keeps.forEach((k, j) => {
+      const y = L.y + 24 + j * L.lh, on = this.ledCol === 1 && j === sel1, has = !k || SD.Ledger.unlocked(k), w = k === worn;
+      if (j === sel1) R.rect(X + 4, y - 3, Wd - 8, L.lh - 1, '#3ff0ff', on ? 0.16 : 0.07);
+      R.text((w ? '[X] ' : '[ ] ') + (k ? SD.KEEPSAKES[k].name : 'NOTHING'), X + 10, y, { color: on ? 'y' : has ? 'w' : 'd' });
+      R.text(w ? 'WORN' : has ? '' : 'LOCKED', X + Wd - 10, y, { align: 'right', color: w ? 'c' : 'd' });
+      this.hitbox(X + 4, y - 3, Wd - 8, L.lh - 1, 200 + j);
+    });
+    let y = L.y + 24 + keeps.length * L.lh + 4; const tx = X + 8, nc = Math.floor((Wd - 16) / 6);
+    R.rect(X + 6, y - 2, Wd - 12, 1, '#2a5a66'); y += 5;
+    const line = (str, col) => { for (const l of SD.wrap(str, nc)) { R.text(l, tx, y, { color: col }); y += 11; } };
+    if (this.ledCol === 0) {
+      const f = SD.FEATS[sel0], done = F[f.id];
+      line(f.name, 'y'); line(f.line, 'w');
+      line(done ? 'WRITTEN DOWN ' + this.fmtDate(done) : f.stat ? 'SO FAR: ' + Math.min(SD.Ledger.stat(f.stat), f.goal) + ' OF ' + f.goal : 'NOT YET', done ? 'g' : 'd');
+      if (f.keep) line('EARNS THE ' + SD.KEEPSAKES[f.keep].name, 'c');
+    } else {
+      const k = keeps[sel1];
+      if (!k) { line('RIDE WITH NOTHING EXTRA', 'y'); line('BESTS WITH A KEEPSAKE ARE KEPT APART FROM THE PLAIN ONES.', 'd'); }
+      else { const K = SD.KEEPSAKES[k], f = SD.keepFeat(k); line(K.name, 'y'); line(K.line, 'w'); line(SD.Ledger.unlocked(k) ? 'EARNED: ' + f.name : 'TO EARN IT: ' + f.line, SD.Ledger.unlocked(k) ? 'g' : 'o'); }
+    }
+    const how = SD.input.mode === 'pad' ? 'D-PAD: PICK   LEFT/RIGHT: SIDE   A: WEAR   B: BACK' : SD.input.mode === 'touch' ? 'TAP A KEEPSAKE, THEN TAP IT AGAIN TO WEAR IT' : 'ARROWS: PICK   ENTER: WEAR   ESC: BACK';
+    R.text(how, SD.W / 2, SD.H - 18, { align: 'center', color: 'd' });
+    R.text('BACK', 22, SD.H - 18, { color: 'y' }); this.hitbox(16, SD.H - 22, 40, 16, 101);
+    this.drawToast(G, L.y + L.h + 8);
+  },
+
   /* ------------------------------------------------------------------ custom night */
   openCustom() { this.screen = 'custom'; this.custSel = 0; this.prevDown = SD.input.mouse.down; },
   customRows(G) {
@@ -419,7 +512,7 @@ SD.UI = {
     rows.push({ label: 'RIDE OUT', act: 'ride', right: 'SCORE X' + SD.mutScore(C.mut).toFixed(2), rightColor: 'g' }, { label: 'BACK', act: 'back' });
     return rows;
   },
-  customKey(G) { const C = G.custom; return SD.bestKey(G.mapId, C.base, 0, G.players) + (C.mut.length ? '.mut.' + C.mut.join('+') : ''); },
+  customKey(G) { const C = G.custom; return SD.bestKey(G.mapId, C.base, 0, G.players) + (C.mut.length ? '.mut.' + C.mut.join('+') : '') + SD.Ledger.suffix(C.base); },
   updateCustom(G, inp) {
     const rows = this.customRows(G), C = G.custom;
     if (inp.back) { this.screen = 'title'; SD.audio.play('select'); return; }
@@ -608,6 +701,8 @@ SD.UI = {
     if (C) { st[2] = ['WAVES', r.wave + ' OF ' + r.goal, 'w']; st[4] = ['STARS', '', 'w']; }
     st.forEach((s, i) => { const y = 126 + i * 16; R.text(s[0], SD.W / 2 - 124, y, { color: 'd' }); R.text(String(s[1]), SD.W / 2 + 124, y, { align: 'right', color: s[2] }); });
     if (C) { const b = r.bounty2, y = 126 + 4 * 16; this.stars(SD.W / 2 + 124 - 27, y + 1, b.stars); if (b.stars > b.prev) R.text('NEW', SD.W / 2 + 124 - 34, y, { align: 'right', color: 'g' }); }
+    const got = (r.ledger && r.ledger.got) || [];
+    if (got.length) { const names = got.map(id => SD.feat(id).name); R.text('IN THE LEDGER: ' + names.slice(0, 2).join(', ') + (names.length > 2 ? ' AND ' + (names.length - 2) + ' MORE' : ''), SD.W / 2, 254, { align: 'center', color: 'c' }); }
     const opts = this.endItems(G), bw = 124, gap = 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
     opts.forEach((o, i) => {
       const x = x0 + i * (bw + gap), y = 268, on = i === this.endSel;
@@ -698,6 +793,12 @@ SD.UI = {
       R.rect(0, 112, SD.W, 52, '#000', 0.45 * a);
       R.text(B.title, SD.W / 2 - slide, 120, { align: 'center', scale: 2, color: B.color, alpha: a });
       R.text(B.sub, SD.W / 2 + slide, 146, { align: 'center', color: B.subColor, alpha: a });
+    }
+    const rb = (G.state === 'play' || G.state === 'pause') && SD.Ledger && SD.Ledger.ribbon(G.t);
+    if (rb) { // a feat just written down
+      const a = Math.min(1, rb.age * 5, (4 - rb.age) * 2), str = 'IN THE LEDGER: ' + rb.feat.name, w = R.textWidth(str) + 16;
+      R.rect(SD.W / 2 - w / 2, 66, w, 15, '#140d09', 0.7 * a); R.rect(SD.W / 2 - w / 2, 66, w, 1, '#3ff0ff', a); R.rect(SD.W / 2 - w / 2, 80, w, 1, '#3ff0ff', a);
+      R.text(str, SD.W / 2, 70, { align: 'center', color: 'c', alpha: a });
     }
     if (G.whiteout > 0) R.rect(0, 0, SD.W, SD.H, '#fff6e0', Math.min(0.85, G.whiteout));
     if (G.state === 'play' && SD.input.mode === 'kb') {

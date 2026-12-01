@@ -1,5 +1,5 @@
 // Screenshots and a demo GIF, rendered headlessly through the real draw code.
-//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse, replays)
+//   node shot.js              -> out/*.png (title, street fight, saloon, midnight rift, bosses, the posse, replays, the board, the ledger)
 //   node shot.js --gif        -> also out/demo.gif and out/demo.mp4 (needs ffmpeg on PATH)
 'use strict';
 const fs = require('fs');
@@ -130,6 +130,19 @@ async function main() {
   }
   G.draw(); save('26-stampede-marked-man');
   const Rc = G.run; Rc.score = 51840; Rc.wave = 6; Rc.won = true; G.finish(true); G.draw(); save('27-bounty-paid');
+  G.toTitle();
+
+  // the ledger: some feats written down, a keepsake worn, a feat earned mid-fight, and the end card
+  const day = Date.UTC(2026, 10, 27);
+  SD.store.set('ledger.feats', { dawn1864: day, reynolds: day, warden: day, scratch: day + 864e5, onestick: day + 864e5, purse: day + 2 * 864e5, streak: day + 2 * 864e5 });
+  SD.store.set('ledger.stats', { kills: 612, revives: 2, marked: 7, dailies: 1, nights: 14 });
+  SD.Ledger.wear('horn');
+  G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'ledger'); G.t = 40; G.draw(); save('28-title-ledger');
+  SD.UI.openLedger(); SD.UI.ledSel[0] = SD.FEATS.findIndex(f => f.id === 'onestick'); G.draw(); save('29-ledger');
+  SD.UI.ledCol = 1; SD.UI.ledSel[1] = 1 + SD.KEEP_ORDER.indexOf('locket'); G.draw(); save('30-ledger-keepsakes');
+  G.start('story'); play(14, { god: true, until: R => R.phase === 'wave' && R.enemies.filter(e => !e.dead).length >= 4 });
+  SD.Ledger.award('deadeye'); SD.Ledger.news[SD.Ledger.news.length - 1].t = G.t - 0.8; SD.input.mode = 'kb'; G.draw(); save('31-ledger-ribbon');
+  G.run.score = 18450; G.run.bestCombo = 41; G.finish(false); G.draw(); save('32-end-ledger');
   G.toTitle();
 
   if (args.includes('--gif')) {
