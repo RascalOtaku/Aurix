@@ -1133,11 +1133,17 @@ function stateHash(R) {
     const plain = JSON.parse(JSON.stringify(reps[0])); plain.mode = 'story'; eq(S.Replay.problem(plain), 'DAMAGED REPLAY', 'only a trail leg carries a trail');
     // NEW TRAIL from the end screen; then giving up from the pause menu ends it, shot dead
     S.UI.endSel = 0; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'camp'); assert(S.Trail.live().leg === 0);
-    S.UI.campSel = S.Trail.open(S.Trail.live())[0]; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'play');
+    const fk = S.Trail.open(S.Trail.live())[0]; S.UI.campSel = fk; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'play');
+    eq(S.Trail.cur().riding.fork, fk, 'the leg is written down as it starts');
+    // the tab closes mid-leg: back at camp, only that fork is open, and the camp says why
+    G.toTitle(); G.toCamp(); eq(G.state, 'camp'); eq(JSON.stringify(S.Trail.open(S.Trail.live())), JSON.stringify([fk])); assert(/HALF RIDDEN/.test(S.UI.campNote.text)); G.draw();
+    S.UI.campSel = fk; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'play');
     for (let i = 0; i < 120; i++) G.stepFrame(S.DT, S.blankInput());
+    G.pending = { won: false, t: 2.6 };   // shot down, and the finish is queued: giving up now must not finish the leg twice
     G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'pause');
     const items = S.UI.pauseItems(); assert(!items.some(i => i.act === 'restart'), 'no restarting a leg'); S.UI.pauseSel = items.findIndex(i => i.act === 'giveup'); G.draw();
     G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'over'); assert(G.lastResult.trail.dead); eq(S.Trail.live(), null); G.draw();
+    const sc = S.Trail.cur().score; for (let i = 0; i < 200; i++) G.stepFrame(S.DT, S.blankInput()); eq(S.Trail.cur().score, sc, 'the leg is counted once'); eq(G.state, 'over');
     // camp: leave for the title and come back; GIVE UP THIS TRAIL clears it
     G.newTrail(); G.stepFrame(S.DT, Object.assign(S.blankInput(), { back: true })); eq(G.state, 'title'); assert(/LEG 1\/5/.test(S.UI.titleItems()[ti].right));
     S.UI.sel = ti; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'camp');

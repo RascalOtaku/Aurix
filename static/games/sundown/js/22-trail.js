@@ -71,7 +71,11 @@ SD.Trail = {
   },
   // from fork j of one leg you can ride on to the fork beside it on the next, or straight on
   reach(from, to) { return from == null || Math.abs(from - to) <= 1; },
-  open(T) { const last = T.picks[T.picks.length - 1]; return [0, 1, 2].filter(j => this.reach(T.leg ? last : null, j)); },
+  open(T) {
+    if (T.riding && T.riding.leg === T.leg) return [T.riding.fork];   // a leg left half ridden (the tab closed) is ridden again, down the same fork
+    const last = T.picks[T.picks.length - 1]; return [0, 1, 2].filter(j => this.reach(T.leg ? last : null, j));
+  },
+  ride(T, j) { T.riding = { leg: T.leg, fork: j }; return this.save(T); },
   fork(T, j) { return this.route(T.seed)[T.leg][j]; },
 
   /* ------------------------------------------------------------------ the trail you are on */
@@ -127,6 +131,7 @@ SD.Trail = {
   },
   /* a leg just ended. Returns what the camp or the end screen shows. */
   after(T, R, won, j) {
+    delete T.riding;
     T.scores.push(R.score); T.score += R.score; T.kills += R.kills; T.picks.push(j);
     if (T.maps.indexOf(R.mapId) < 0) T.maps.push(R.mapId);
     const F = this.fork(T, j), out = { leg: T.leg, kind: F.kind, won };

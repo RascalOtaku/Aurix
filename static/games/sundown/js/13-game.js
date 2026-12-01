@@ -37,6 +37,7 @@ SD.Game = {
     const keep = SD.Ledger && SD.keepAllowed(mode) ? SD.Ledger.worn() : null;   // the keepsake you wear, on a story or endless night
     if (mode === 'trail') {   // the next leg of the long trail, down the fork o.fork
       const T = SD.Trail.live(); if (!T || T.offer || SD.Trail.open(T).indexOf(o.fork) < 0) { this.toTitle(); return; }
+      SD.Trail.ride(T, o.fork);   // written down before the leg starts, so a closed tab cannot re-roll the fork
       this.run = new SD.Run(SD.Trail.runOpts(T, o.fork));
     } else
     this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut, keep });
@@ -111,6 +112,8 @@ SD.Game = {
 
   // a leg of the long trail ended: on to camp, or, when it was the last or it was lost, the trail's end screen
   finishLeg(won) {
+    if (this.legRun === this.run) return;   // a leg is finished once, however it ends
+    this.legRun = this.run;
     const R = this.run, T = SD.Trail.live() || SD.Trail.cur();
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
       acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, mode: 'trail', clock: R.clock, map: R.mapId, players: R.np, mut: R.mut.slice(), goal: R.goal };
