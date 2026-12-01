@@ -12,7 +12,7 @@ SD.Run = function (opts) {
   R.mut = SD.normMut(opts.mut != null ? opts.mut : C ? C.mut : []);
   R.mods = SD.mutMods(R.mut);
   // a keepsake from the ledger rides story and endless nights only; R.kmods is neutral without one
-  R.keep = opts.keep && SD.KEEPSAKES && SD.KEEPSAKES[opts.keep] && SD.keepAllowed(R.mode) ? opts.keep : null;
+  R.keep = SD.isKeep && SD.isKeep(opts.keep) && SD.keepAllowed(R.mode) ? opts.keep : null;
   R.kmods = SD.keepMods ? SD.keepMods(R.keep) : { hp: 0, dashCd: 1, dyn: 0, blast: 1, bounty: 1, focus0: 60, focusGain: 1, crit: 0, mag: 0 };
   R.blastDepth = 0; R.blastKills = 0;
   R.goal = opts.goal || (C ? C.goal : 10);  // the wave whose clearing ends the night (endless never ends)

@@ -47,6 +47,7 @@ SD.Game = {
     SD.UI.onStart && SD.UI.onStart(this);
   },
   toTitle() {
+    if (SD.Ledger) SD.Ledger.flush();   // a night left from the pause menu still counts its kills
     this.quiet = true; SD.input.coop = false; this.replay = null; this.idle = 0; this.hurtV = this.whiteout = this.focusV = 0;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
     this.quiet = false;

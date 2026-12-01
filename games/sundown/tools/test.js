@@ -828,6 +828,13 @@ function stateHash(R) {
     const y = clone(a.rep); y.keep = 'wishbone'; assert(/KEEPSAKE/.test(SD.Replay.problem(y)), 'unknown keepsake refused');
     const z = clone(a.rep); z.mode = 'daily'; z.daily = 20270101; z.seed = SD.hashStr('sundown-20270101'); z.mut = SD.dailyMut(20270101); assert(/KEEPSAKE/.test(SD.Replay.problem(z)), 'no keepsake on a daily');
     assert(!('keep' in recordRun({ secs: 20, seed: 42 }).rep), 'a plain night records no keepsake');
+    const plain = recordRun({ secs: 5, seed: 42 }).rep;
+    for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      assert(!SD.isKeep(k), k + ' is no keepsake'); assert(!SD.Ledger.unlocked(k), k + ' is not unlocked');
+      eq(new SD.Run({ mode: 'story', seed: 3, keep: k }).keep, null, k + ' rides no night');
+      const bad = JSON.parse(JSON.stringify(plain)); bad.keep = k; eq(SD.Replay.problem(bad), 'KEEPSAKE THIS VERSION DOES NOT KNOW', k + ' is refused in a replay');
+      eq(SD.keepMods(k).mag, 0);
+    }
     assert(/\+HORN$/.test(SD.Replay.describe({ slot: 'last', map: 'sundown', mode: 'story', keep: 'horn' })));
   });
 
@@ -864,6 +871,8 @@ function stateHash(R) {
     assert(!SD.Ledger.has('posse') && !SD.Ledger.has('dawn2089'));
     assert(res.ledger.keeps.includes('bible') && res.ledger.keeps.includes('cylinder'), res.ledger.keeps.join());
     assert(/NEW KEEPSAKE/.test(SD.UI.msg.text), 'the end screen says so'); G.draw();
+    SD.UI.openEnd(G, { bounty2: { opened: ['GREENHORN'] }, ledger: { got: [], keeps: ['bible'] } });
+    { const L = SD.UI.msg.text.split('\n'); eq(L.length, 2, 'a new poster and a new keepsake share one toast'); assert(/NEW ON THE BOARD/.test(L[0]) && /NEW KEEPSAKE/.test(L[1]), L.join(' | ')); G.draw(); }
     const n = SD.Ledger.count(); eq(SD.Ledger.stats().nights, 1);
     // a replay, the title and a poster's board do not write
     G.watch(SD.Replay.load('last')); eq(G.state, 'replay');
@@ -875,6 +884,16 @@ function stateHash(R) {
     assert(SD.Ledger.T.whiskey && SD.Ledger.T.gun);
     // the daily ride counts days, not rides
     G.start('daily', {}); G.finish(false); G.start('daily', {}); G.finish(false); eq(SD.Ledger.stats().dailies, 1, 'one day');
+    // kills from a night left unfinished still count: a restart and the title both flush them
+    let k0 = SD.Ledger.stats().kills;
+    G.start('story', {}); R = G.run; for (let i = 0; i < 3; i++) R.killEnemy(R.spawnEnemy('outlaw', 100, 100), 0);
+    G.start('story', {}); eq(SD.Ledger.stats().kills, k0 + 3, 'a restart keeps the kills of the night it left');
+    R = G.run; for (let i = 0; i < 2; i++) R.killEnemy(R.spawnEnemy('outlaw', 100, 100), 0);
+    G.toTitle(); eq(SD.Ledger.stats().kills, k0 + 5, 'the title keeps them too');
+    // stacked deck: an endless night under four rules counts at wave 10, and not at wave 9
+    const four = SD.MUT_ORDER.filter(id => id !== 'bloodmoon').slice(0, 4);
+    G.start('endless', { mut: four }); eq(G.run.mut.length, 4); G.run.stats.waves = 9; G.finish(false); assert(!SD.Ledger.has('stacked'), 'nine waves is not ten');
+    G.start('endless', { mut: four }); G.run.stats.waves = 10; G.finish(false); assert(SD.Ledger.has('stacked'), 'ten endless waves under four rules');
     G.toTitle();
   });
 

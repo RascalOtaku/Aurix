@@ -154,7 +154,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (rep.mode === 'daily' && (!rep.daily || SD.hashStr('sundown-' + rep.daily) !== rep.seed || rules !== wind)) return 'NOT THAT DAY\'S TOWN';
       if (rep.mode === 'contract' && !(rep.goal > 0)) return 'DAMAGED REPLAY';
       // a keepsake rides story and endless nights only, and has to be one this version knows
-      if (rep.keep != null && (!SD.KEEPSAKES || !SD.KEEPSAKES[rep.keep] || !SD.keepAllowed(rep.mode))) return 'KEEPSAKE THIS VERSION DOES NOT KNOW';
+      if (rep.keep != null && (!SD.isKeep || !SD.isKeep(rep.keep) || !SD.keepAllowed(rep.mode))) return 'KEEPSAKE THIS VERSION DOES NOT KNOW';
       return null;
     },
 
@@ -248,7 +248,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const m = SD.map(e.map), C = e.contract && SD.contract(e.contract), n = (e.mut || []).length;
       if (C) return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + 'POSTER: ' + C.tag + (e.players === 2 ? ' POSSE' : '');
       const mode = (e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY') + (n && e.mode !== 'daily' ? ' +' + n + ' RULE' + (n > 1 ? 'S' : '') : '');
-      const K = e.keep && SD.KEEPSAKES && SD.KEEPSAKES[e.keep];
+      const K = SD.isKeep && SD.isKeep(e.keep) && SD.KEEPSAKES[e.keep];
       return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + m.name + ' ' + mode + (e.players === 2 ? ' POSSE' : '') + (K ? ' +' + K.tag : '');
     },
     fileName(rep) {
