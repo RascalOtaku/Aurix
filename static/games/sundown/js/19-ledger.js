@@ -18,7 +18,9 @@ SD.KEEPSAKES = {
   cylinder:{ name: 'SPARE CYLINDER', tag: 'CYLINDER', line: 'TWO MORE ROUNDS IN THE REVOLVER.', mods: { mag: 2 } },
 };
 SD.KEEP_ORDER = Object.keys(SD.KEEPSAKES);
-SD.keepMods = id => Object.assign({}, SD.KEEP_NONE, (SD.KEEPSAKES[id] || {}).mods);
+// a keepsake this version knows: its own entries only, never a name every object inherits (constructor, toString)
+SD.isKeep = k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(SD.KEEPSAKES, k);
+SD.keepMods = id => Object.assign({}, SD.KEEP_NONE, SD.isKeep(id) ? SD.KEEPSAKES[id].mods : null);
 // which nights a keepsake may ride: never a poster or the daily, so those stay the same for everyone
 SD.keepAllowed = mode => mode === 'story' || mode === 'endless';
 
@@ -43,7 +45,7 @@ SD.FEATS = [
   { id: 'nobody',   name: 'NOBODY LEFT BEHIND', line: 'GET A FALLEN PARTNER UP FIVE TIMES.', stat: 'revives', goal: 5 },
   { id: 'longnight', name: 'THE LONG NIGHT',   line: 'REACH WAVE 15 OF THE ENDLESS NIGHT.' },
   { id: 'regular',  name: 'A REGULAR',         line: 'RIDE THE DAILY RIDE ON THREE DIFFERENT DAYS.', stat: 'dailies', goal: 3 },
-  { id: 'stacked',  name: 'STACKED DECK',      line: 'FINISH A CUSTOM NIGHT UNDER FOUR RULES OR MORE.' },
+  { id: 'stacked',  name: 'STACKED DECK',      line: 'UNDER FOUR RULES OR MORE, REACH DAWN OR WAVE 10 OF THE ENDLESS NIGHT.' },
   { id: 'hunter',   name: 'MAN HUNTER',        line: 'TAKE DOWN TEN MARKED MEN.', stat: 'marked', goal: 10 },
   { id: 'paper',    name: 'PAPER TRAIL',       line: 'EARN TWELVE STARS ON THE BOUNTY BOARD.', stat: 'stars', goal: 12 },
   { id: 'board',    name: 'THE WHOLE BOARD',   line: 'EARN EVERY STAR ON THE BOUNTY BOARD.', stat: 'stars', goal: SD.CONTRACTS.length * 3 },
@@ -61,7 +63,7 @@ SD.Ledger = {
   count() { const F = this.feats(); return SD.FEATS.filter(f => F[f.id]).length; },
   stats() { return Object.assign({ kills: 0, revives: 0, marked: 0, dailies: 0, lastDaily: 0, nights: 0 }, SD.store.get('ledger.stats', {})); },
   stat(name) { return name === 'stars' ? SD.Bounty.total() : this.stats()[name] || 0; },
-  unlocked(k) { const f = SD.keepFeat(k); return !!(SD.KEEPSAKES[k] && f && this.has(f.id)); },
+  unlocked(k) { const f = SD.isKeep(k) && SD.keepFeat(k); return !!(f && this.has(f.id)); },
   // the keepsake you wear into the next story or endless night; null when none, or when it is not yours yet
   worn() { const k = SD.store.get('ledger.keep', null); return k && this.unlocked(k) ? k : null; },
   wear(k) { if (k && !this.unlocked(k)) return false; SD.store.set('ledger.keep', k || null); return true; },
@@ -89,7 +91,7 @@ SD.Ledger = {
   live() {
     const G = SD.Game, R = G && G.run;
     if (!R || !R.rec || G.replay || G.quiet || (G.state !== 'play' && G.state !== 'shop')) return null;   // quiet: the ghost is stepping
-    if (!this.T || this.T.R !== R) this.T = { R, hurt: false, whiskey: false, gun: false, focusKills: 0, kills: 0, got: [] };
+    if (!this.T || this.T.R !== R) { this.flush(); this.T = { R, hurt: false, whiskey: false, gun: false, focusKills: 0, kills: 0, got: [] }; }   // a night left without finishing still counts its kills
     return R;
   },
   wire() {
@@ -130,7 +132,8 @@ SD.Ledger = {
     }
     if (R.bestCombo >= 40) this.award('streak');
     if (R.score >= 100000) this.award('sixfig');
-    if (res.won && R.mode !== 'daily' && R.mode !== 'contract' && R.mut.length >= 4) this.award('stacked');
+    // stacked deck: dawn on a story night, or ten waves cleared on an endless one (which is never won)
+    if ((res.won || (R.mode === 'endless' && R.stats.waves >= 10)) && R.mode !== 'daily' && R.mode !== 'contract' && R.mut.length >= 4) this.award('stacked');
     const day = R.mode === 'daily' && SD.Game.daily ? SD.Game.daily.key : 0;
     if (day) {
       const S = this.stats();

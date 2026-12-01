@@ -828,6 +828,13 @@ function stateHash(R) {
     const y = clone(a.rep); y.keep = 'wishbone'; assert(/KEEPSAKE/.test(SD.Replay.problem(y)), 'unknown keepsake refused');
     const z = clone(a.rep); z.mode = 'daily'; z.daily = 20270101; z.seed = SD.hashStr('sundown-20270101'); z.mut = SD.dailyMut(20270101); assert(/KEEPSAKE/.test(SD.Replay.problem(z)), 'no keepsake on a daily');
     assert(!('keep' in recordRun({ secs: 20, seed: 42 }).rep), 'a plain night records no keepsake');
+    const plain = recordRun({ secs: 5, seed: 42 }).rep;
+    for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      assert(!SD.isKeep(k), k + ' is no keepsake'); assert(!SD.Ledger.unlocked(k), k + ' is not unlocked');
+      eq(new SD.Run({ mode: 'story', seed: 3, keep: k }).keep, null, k + ' rides no night');
+      const bad = JSON.parse(JSON.stringify(plain)); bad.keep = k; eq(SD.Replay.problem(bad), 'KEEPSAKE THIS VERSION DOES NOT KNOW', k + ' is refused in a replay');
+      eq(SD.keepMods(k).mag, 0);
+    }
     assert(/\+HORN$/.test(SD.Replay.describe({ slot: 'last', map: 'sundown', mode: 'story', keep: 'horn' })));
   });
 
@@ -864,6 +871,8 @@ function stateHash(R) {
     assert(!SD.Ledger.has('posse') && !SD.Ledger.has('dawn2089'));
     assert(res.ledger.keeps.includes('bible') && res.ledger.keeps.includes('cylinder'), res.ledger.keeps.join());
     assert(/NEW KEEPSAKE/.test(SD.UI.msg.text), 'the end screen says so'); G.draw();
+    SD.UI.openEnd(G, { bounty2: { opened: ['GREENHORN'] }, ledger: { got: [], keeps: ['bible'] } });
+    { const L = SD.UI.msg.text.split('\n'); eq(L.length, 2, 'a new poster and a new keepsake share one toast'); assert(/NEW ON THE BOARD/.test(L[0]) && /NEW KEEPSAKE/.test(L[1]), L.join(' | ')); G.draw(); }
     const n = SD.Ledger.count(); eq(SD.Ledger.stats().nights, 1);
     // a replay, the title and a poster's board do not write
     G.watch(SD.Replay.load('last')); eq(G.state, 'replay');
@@ -875,6 +884,16 @@ function stateHash(R) {
     assert(SD.Ledger.T.whiskey && SD.Ledger.T.gun);
     // the daily ride counts days, not rides
     G.start('daily', {}); G.finish(false); G.start('daily', {}); G.finish(false); eq(SD.Ledger.stats().dailies, 1, 'one day');
+    // kills from a night left unfinished still count: a restart and the title both flush them
+    let k0 = SD.Ledger.stats().kills;
+    G.start('story', {}); R = G.run; for (let i = 0; i < 3; i++) R.killEnemy(R.spawnEnemy('outlaw', 100, 100), 0);
+    G.start('story', {}); eq(SD.Ledger.stats().kills, k0 + 3, 'a restart keeps the kills of the night it left');
+    R = G.run; for (let i = 0; i < 2; i++) R.killEnemy(R.spawnEnemy('outlaw', 100, 100), 0);
+    G.toTitle(); eq(SD.Ledger.stats().kills, k0 + 5, 'the title keeps them too');
+    // stacked deck: an endless night under four rules counts at wave 10, and not at wave 9
+    const four = SD.MUT_ORDER.filter(id => id !== 'bloodmoon').slice(0, 4);
+    G.start('endless', { mut: four }); eq(G.run.mut.length, 4); G.run.stats.waves = 9; G.finish(false); assert(!SD.Ledger.has('stacked'), 'nine waves is not ten');
+    G.start('endless', { mut: four }); G.run.stats.waves = 10; G.finish(false); assert(SD.Ledger.has('stacked'), 'ten endless waves under four rules');
     G.toTitle();
   });
 
@@ -932,6 +951,9 @@ function stateHash(R) {
     assert(S.Replay.verify(JSON.parse(JSON.stringify(G.lastReplay))).verified, 'a night raced against a ghost still verifies');
     // the pause menu switches it off; the next night has none
     G.start('daily', {}); assert(G.ghost); ride(30);
+    { const said = [], text0 = S.R.text; S.R.text = function (t, ...a) { said.push(t); return text0.call(this, t, ...a); };
+      try { G.draw(); } finally { S.R.text = text0; }
+      assert(said.includes('BEST'), 'the same town draws the ghost with its BEST tag'); }
     G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'pause');
     S.UI.pauseSel = S.UI.pauseItems().findIndex(i => i.act === 'ghost'); G.draw();
     G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(S.Ghost.on(), false); eq(S.UI.pauseItems()[S.UI.pauseSel].right, 'OFF'); G.draw();
@@ -939,8 +961,19 @@ function stateHash(R) {
     S.Ghost.set(true);
     // another seed: the pace is raced, but no gunslinger is drawn
     G.start('story', {}); ride(60 * 5); G.run.score = 900; G.finish(false);
-    G.start('story', {}); const h = G.ghost; assert(h, 'a story best has a ghost'); eq(h.same, h.rep.seed === G.run.seed); ride(60 * 3); G.draw();
-    assert(/VS BEST|BEST/.test(S.Ghost.label(h, G.run).text));
+    G.start('story', {}); const h = G.ghost; assert(h, 'a story best has a ghost');
+    assert(h.rep.seed !== G.run.seed, 'a story night rolls a new town'); eq(h.same, false, 'another town: not the same');
+    ride(60 * 3); assert(!h.P.done, 'the ghost is still riding');
+    { const d = S.Ghost.delta(h, G.run), Lh = S.Ghost.label(h, G.run);
+      eq(Lh.text, 'VS BEST ' + (d >= 0 ? '+' : '-') + Math.abs(d)); eq(Lh.color, d >= 0 ? 'g' : 'o'); }
+    { // the pace is raced, but its gunslinger and BEST tag are drawn only in the same town
+      const said = [], text0 = S.R.text; S.R.text = function (t, ...a) { said.push(t); return text0.call(this, t, ...a); };
+      try { G.draw(); } finally { S.R.text = text0; }
+      assert(!said.includes('BEST'), 'no BEST tag in another town'); assert(said.some(t => /^VS BEST /.test(t)), 'the HUD still races it'); }
+    // a best that breaks partway is dropped, and the live night carries on
+    { const adv = h.P.advance; h.P.advance = () => { throw new Error('torn replay'); };
+      const s0 = G.run.steps; ride(10); h.P.advance = adv;
+      eq(G.ghost, null, 'a broken ghost is dropped'); assert(G.run.steps > s0 && G.state === 'play', 'the night goes on'); G.draw(); }
     // a broken best is no ghost, and the night still starts
     const key = G.scoreKey(G.run); S.store.setRaw('replay.best.' + key, '{"fmt":"sundown-replay","st":[1]}');
     G.start('story', {}); eq(G.ghost, null); eq(G.state, 'play');
