@@ -56,6 +56,8 @@ SD.FEATS = [
   { id: 'twoatonce', name: 'TWO AT ONCE',      line: 'PUT DOWN BOTH OF THE LAST HOUR\'S BOSSES ON THE SEAM.' },
   // the long trail
   { id: 'trailend', name: 'THE LONG TRAIL',    line: 'RIDE ALL FIVE LEGS OF THE LONG TRAIL TO DAWN.' },
+  { id: 'quickhand', name: 'QUICKEST IN TWO CENTURIES', line: 'OUTDRAW MARSHAL-7 IN A SHOWDOWN.' },
+  { id: 'sub200', name: 'QUICKER THAN THOUGHT', line: 'WIN A SHOWDOWN ROUND WITH A DRAW UNDER TWO TENTHS OF A SECOND.' },
   { id: 'threetowns', name: 'THREE TOWNS, ONE NIGHT', line: 'REACH THE END OF THE TRAIL HAVING RIDDEN ALL THREE TOWNS.' },
 ];
 SD.feat = id => SD.FEATS.find(f => f.id === id) || null;

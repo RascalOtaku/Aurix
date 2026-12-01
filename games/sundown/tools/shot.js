@@ -177,6 +177,21 @@ async function main() {
   if (G.state === 'camp') { SD.UI.campSel = SD.Trail.open(SD.Trail.live())[0]; G.draw(); save('42-trail-route'); }
   G.toTitle(); SD.Trail.clear(); G.setMap('sundown'); SD.Ghost.set(true);
 
+  // showdown: the ladder, a rival's name card, the wait for the bell, the sight on the heart, the end
+  SD.store.set('duel.beat', 4); SD.store.set('duel.draw', 231); G.toTitle(); SD.UI.openDuels('null'); G.draw(); save('43-showdown-ladder');
+  SD.Duel.start(G, 'reynolds', 21); const Dd = () => G.duel, fire = on => Object.assign(SD.blankInput(), { fire: on });
+  for (let i = 0; i < 70; i++) G.stepFrame(SD.DT, SD.blankInput()); G.draw(); save('44-showdown-intro');
+  while (!(Dd().phase === 'stand' && Dd().tolled >= 1)) G.stepFrame(SD.DT, SD.blankInput());
+  Dd().fx.push({ k: 'crow', t: 0.7, life: 1.8 }); G.draw(); save('45-showdown-bell');
+  while (Dd().phase !== 'draw') G.stepFrame(SD.DT, SD.blankInput());
+  for (let i = 0; i < 14; i++) G.stepFrame(SD.DT, fire(i === 13));
+  while (SD.Duel.zone(SD.Duel.sight(Dd().t - Dd().sides[0].s0, Dd().sides[0].sway)) !== 'heart') G.stepFrame(SD.DT, SD.blankInput());
+  G.draw(); save('46-showdown-sight');
+  G.stepFrame(SD.DT, fire(true)); for (let i = 0; i < 20; i++) G.stepFrame(SD.DT, SD.blankInput()); G.draw(); save('47-showdown-round');
+  SD.Duel.start(G, 'null', 4); while (!(Dd().phase === 'stand')) G.stepFrame(SD.DT, SD.blankInput()); Dd().fx.push({ k: 'dravv', t: 0.1, life: 0.6 }); G.draw(); save('48-showdown-dravv');
+  while (Dd().phase !== 'over') G.stepFrame(SD.DT, SD.blankInput()); for (let i = 0; i < 30; i++) G.stepFrame(SD.DT, SD.blankInput()); G.draw(); save('49-showdown-over');
+  G.duel = null; G.toTitle(); SD.store.set('duel.beat', 0); SD.store.set('duel.draw', 0);
+
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
     G.start('story'); const b2 = makeBrain(SD, { seed: 3 }); SD.input.mode = 'pad'; // no mouse crosshair: the bot aims with a stick

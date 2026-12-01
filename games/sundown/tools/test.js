@@ -1144,6 +1144,71 @@ function stateHash(R) {
     S.UI.campSel = 3; G.draw(); G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'title'); eq(S.Trail.cur(), null);
   });
 
+  await test('showdown: the bell, a foul, the sight, a rival outdrawn, and the same seed shoots the same', async () => {
+    const E = await H.create(), S = E.SD;
+    eq(S.DUELISTS.length, 8); eq(S.DUELISTS[7].id, 'marshal');
+    // the sight climbs from the hip, through the heart, over the head, and back
+    const sw = { a: 0, w: 1, p: 0 };
+    eq(S.Duel.zone(S.Duel.sight(0.02, sw)), null); eq(S.Duel.zone(S.Duel.sight(0.5 / S.DUEL.SIGHT, sw)), 'heart'); eq(S.Duel.zone(S.Duel.sight(0.86 / S.DUEL.SIGHT, sw)), 'head');
+    eq(S.Duel.zone(S.Duel.sight(1.5 / S.DUEL.SIGHT, sw)), 'heart', 'and comes back down through it');
+    eq(S.Duel.zone(S.Duel.sight(0.5 / S.DUEL.SIGHT, { a: 0.9, w: 0, p: Math.PI / 2 })), null, 'swayed off the heart misses');
+    // doing nothing: the rival shoots you twice
+    const D0 = S.Duel.make({ opp: 'pike', seed: 5 }); for (let i = 0; i < 60 * 40 && !D0.done; i++) S.Duel.step(D0, S.blankInput());
+    assert(D0.done && !D0.won); eq(D0.wins[1], 2); assert(D0.rounds.every(r => r.win === 1 && r.how === 'heart'));
+    // a foul: fire before the third bell
+    const D1 = S.Duel.make({ opp: 'pike', seed: 5 }); let i = 0;
+    for (; i < 60 * 10 && D1.phase !== 'stand'; i++) S.Duel.step(D1, S.blankInput());
+    S.Duel.step(D1, Object.assign(S.blankInput(), { fire: true })); eq(D1.phase, 'result'); eq(D1.last.how, 'foul'); eq(D1.last.win, 1);
+    // a sharp hand beats Cody Pike, and the same seed shoots exactly the same
+    const ride = (opp, seed, react) => { const D = S.Duel.make({ opp, seed }); for (let k = 0; k < 60 * 60 && !D.done; k++) S.Duel.step(D, duelBot(S, D, 0, react)); return D; };
+    const A = ride('pike', 11, 0.24), B = ride('pike', 11, 0.24);
+    assert(A.done && A.won, 'a quick bot outdraws the first rival'); eq(JSON.stringify(A.rounds), JSON.stringify(B.rounds), 'the same seed, the same duel');
+    assert(A.quick >= 0.23 && A.quick < 0.27, 'the quickest draw is the bot\'s: ' + A.quick);
+    // too slow for MARSHAL-7
+    const M = ride('marshal', 3, 0.6); assert(M.done && !M.won, 'a slow hand loses to MARSHAL-7');
+    // the ladder: winning opens the next rival, keeps the quickest draw, and writes the feats
+    eq(S.Duel.beaten(), 0); assert(S.Duel.open('pike') && !S.Duel.open('vane'));
+    const out = S.Duel.record(A); eq(out.opened, 'DOLORES VANE'); assert(out.best); eq(S.Duel.beaten(), 1); assert(S.Duel.open('vane'));
+    eq(S.Duel.bestDraw(), Math.round(A.quick * 1000));
+    eq(S.Duel.record(B).opened, null, 'beating the same rival again opens nothing new');
+    const Q = ride('marshal', 9, 0.15); assert(Q.won, 'a lightning bot outdraws MARSHAL-7'); S.Duel.record(Q);
+    assert(S.Ledger.has('quickhand') && S.Ledger.has('sub200'));
+    eq(S.Duel.beaten(), 1, 'shooting the last rival out of turn does not skip the ladder');
+  });
+
+  await test('showdown through the game: the title, the ladder, a locked rival, a duel to the end, a friend on the pad', async () => {
+    const E = await H.create(), S = E.SD, G = S.Game, conf = () => Object.assign(S.blankInput(), { confirm: true });
+    G.init(); G.setPlayers(1);
+    const ti = S.UI.titleItems().findIndex(i => i.act === 'duels'); assert(ti >= 0); eq(S.UI.titleItems()[ti].right, 'EIGHT GUNS ON THE STREET');
+    S.UI.sel = ti; G.draw(); G.stepFrame(S.DT, conf()); eq(S.UI.screen, 'duels'); G.draw();
+    S.UI.duelSel = 3; G.stepFrame(S.DT, conf()); eq(G.state, 'title', 'the Deacon is not on the street yet'); assert(/SHOOT/.test(S.UI.msg.text)); G.draw();
+    S.UI.duelSel = 0; G.stepFrame(S.DT, conf()); eq(G.state, 'duel'); eq(G.duel.opp, 'pike'); eq(G.run.mapId, 'sundown');
+    const phases = new Set(); let n = 0;
+    while (G.state === 'duel' && G.duel.phase !== 'over' && n++ < 60 * 60) { phases.add(G.duel.phase); G.stepFrame(S.DT, duelBot(S, G.duel, 0, 0.22)); if (n % 20 === 0) G.draw(); }
+    for (const p of ['intro', 'stand', 'draw', 'result']) assert(phases.has(p), 'the duel went through ' + p);
+    assert(G.duel.won); G.draw(); eq(S.Duel.beaten(), 1);
+    for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
+    G.stepFrame(S.DT, conf()); eq(G.state, 'title'); eq(S.UI.screen, 'duels'); eq(S.UI.duelSel, 1, 'back on the ladder with the next rival picked');
+    eq(S.UI.titleItems()[ti].right, '1/8 SHOT');
+    // walking away mid-duel
+    G.stepFrame(S.DT, conf()); eq(G.state, 'duel'); eq(G.duel.opp, 'vane'); eq(G.run.mapId, 'sundown');
+    for (let k = 0; k < 30; k++) G.stepFrame(S.DT, S.blankInput());
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'title'); eq(S.UI.screen, 'duels'); eq(S.Duel.beaten(), 1);
+    // two players: the friend row, two sights, and nothing written to the ladder
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { back: true })); G.setPlayers(2); eq(S.UI.titleItems()[ti].right, 'DUEL A FRIEND');
+    S.UI.sel = ti; G.stepFrame(S.DT, conf()); eq(S.Duel.rows(G).length, 9); S.UI.duelSel = 8; G.draw(); G.stepFrame(S.DT, conf()); eq(G.state, 'duel'); eq(G.duel.np, 2);
+    n = 0; while (G.duel.phase !== 'over' && n++ < 60 * 60) { G.stepFrame(S.DT, duelBot(S, G.duel, 0, 0.3), duelBot(S, G.duel, 1, 0.25)); if (n % 15 === 0) G.draw(); }
+    assert(G.duel.done); assert(!G.duel.won, 'the quicker friend on the pad wins'); eq(S.Duel.beaten(), 1); G.draw();
+    for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
+    G.stepFrame(S.DT, conf()); eq(G.state, 'duel', 'a friend can go again at once'); eq(G.duel.round, 0); eq(G.duel.np, 2);
+    // shot down by a rival: ENTER goes straight back into the same street
+    G.duel = null; G.toTitle(); G.setPlayers(1); S.Duel.start(G, 'vane', 2);
+    n = 0; while (G.duel.phase !== 'over' && n++ < 60 * 60) G.stepFrame(S.DT, S.blankInput());
+    assert(!G.duel.won);
+    for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
+    G.stepFrame(S.DT, conf()); eq(G.state, 'duel', 'shot down, straight back in'); eq(G.duel.opp, 'vane'); eq(G.duel.round, 0);
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);
@@ -1152,6 +1217,19 @@ function stateHash(R) {
 function autoplayGame(SD, G, secs) {
   const B = makeBrain(SD, { seed: 2 }), B2 = makeBrain(SD, { seed: 3, seat: 1 });
   for (let i = 0; i < secs * 60; i++) { if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); } G.stepFrame(SD.DT, B.think(G.run), G.run.np > 1 ? B2.think(G.run) : null); }
+}
+// a duelist: draws `react` seconds after the third bell, fires as its sight first crosses the heart
+function duelBot(SD, D, side, react) {
+  const inp = SD.blankInput(), S = D.sides && D.sides[side];
+  if (!D.prevBot) D.prevBot = [false, false];
+  let want = false;
+  if (D.phase === 'draw' && S) {
+    const s = D.t + SD.DT - D.drawT;
+    if (S.drawn == null) want = s >= react;
+    else want = SD.Duel.zone(SD.Duel.sight(D.t + SD.DT - S.s0, S.sway)) === 'heart';
+  }
+  inp.fire = want && !D.prevBot[side]; D.prevBot[side] = inp.fire;
+  return inp;
 }
 // two autoplayers, one in each seat
 function autoplay2(SD, R, secs, o) {

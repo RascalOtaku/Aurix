@@ -101,6 +101,7 @@ SD.UI = {
       { label: 'ENDLESS NIGHT', act: 'endless', right: best(bk('endless')) ? 'BEST ' + best(bk('endless')) : '' },
       { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
       (T => ({ label: 'THE LONG TRAIL', act: 'trail', right: T ? 'LEG ' + (T.leg + 1) + '/' + SD.Trail.LEGS + (T.np === 2 ? ' POSSE' : '') : best(SD.Trail.bestKey(n)) ? 'BEST ' + best(SD.Trail.bestKey(n)) : 'FIVE LEGS, THREE TOWNS', rightColor: T ? 'c' : 'd' }))(SD.Trail.live()),
+      { label: 'SHOWDOWN', act: 'duels', right: n === 2 ? 'DUEL A FRIEND' : SD.Duel.beaten() ? Math.min(SD.Duel.beaten(), SD.DUELISTS.length) + '/' + SD.DUELISTS.length + ' SHOT' : 'EIGHT GUNS ON THE STREET', rightColor: SD.Duel.beaten() >= SD.DUELISTS.length ? 'g' : 'd' },
       { label: 'BOUNTY BOARD', act: 'board', right: SD.Bounty.total() + '/' + SD.Bounty.max(), rightColor: 'y', star: true },
       { label: 'CUSTOM NIGHT', act: 'custom', disabled: !SD.Bounty.customOpen(),
         right: SD.Bounty.customOpen() ? (SD.Game.custom.mut.length ? SD.Game.custom.mut.length + (SD.Game.custom.mut.length > 1 ? ' RULES' : ' RULE') : 'SET THE RULES') : 'NEEDS ' + SD.Bounty.CUSTOM_NEED + ' STARS', rightColor: SD.Bounty.customOpen() ? 'c' : 'd' },
@@ -115,6 +116,7 @@ SD.UI = {
     if (this.screen === 'board') return this.updateBoard(G, inp);
     if (this.screen === 'custom') return this.updateCustom(G, inp);
     if (this.screen === 'ledger') return this.updateLedger(G, inp);
+    if (this.screen === 'duels') return SD.Duel.updateLadder(G, inp);
     if (this.screen !== 'title') {
       const pt = this.pointer(inp);
       if (inp.back || inp.confirm || pt.click) { this.screen = 'title'; SD.audio.play('select'); }
@@ -139,6 +141,7 @@ SD.UI = {
       if (a === 'custom') { if (items[go].disabled) { SD.audio.play('deny'); this.toast('EARN ' + SD.Bounty.CUSTOM_NEED + ' STARS ON THE BOUNTY BOARD TO OPEN THIS', 'o'); } else this.openCustom(); return; }
       if (a === 'map') { this.pickMap(G, 1); return; }
       if (a === 'trail') { if (SD.Trail.live()) G.toCamp(); else G.newTrail(); return; }
+      if (a === 'duels') { this.openDuels(); return; }
       if (a === 'players') { G.setPlayers(3 - G.players); return; }
       G.start(a, {});
     }
@@ -157,6 +160,7 @@ SD.UI = {
     if (this.screen === 'board') return this.drawBoard(G);
     if (this.screen === 'custom') return this.drawCustom(G);
     if (this.screen === 'ledger') return this.drawLedger(G);
+    if (this.screen === 'duels') return SD.Duel.drawLadder(G);
     if (this.screen === 'controls') return this.drawControls();
     if (this.screen === 'credits') return this.drawCredits();
     const t = G.t;
@@ -180,7 +184,8 @@ SD.UI = {
       const tip = G.players === 2 && this.sel <= 1 ? 'P1: KEYBOARD AND MOUSE (OR THE FIRST PAD)   P2: A CONTROLLER' : act === 'board' ? 'TWELVE WANTED POSTERS, EACH A NIGHT WITH ITS OWN RULES. EARN STARS, OPEN MORE.'
         : act === 'custom' ? 'PICK ANY OF THE ELEVEN RULES AND RIDE THE STORY OR THE ENDLESS NIGHT UNDER THEM'
         : act === 'ledger' ? 'EVERY FEAT YOU PULL OFF IS WRITTEN DOWN. SOME EARN A KEEPSAKE TO CARRY.'
-        : act === 'trail' ? 'ONE NIGHT ACROSS ALL THREE TOWNS. PICK YOUR FORKS, CARRY YOUR GUNS, STACK YOUR BOONS.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
+        : act === 'trail' ? 'ONE NIGHT ACROSS ALL THREE TOWNS. PICK YOUR FORKS, CARRY YOUR GUNS, STACK YOUR BOONS.'
+        : act === 'duels' ? 'NO WAVES, NO SALOON. ONE GUNSLINGER, ONE BELL, AND WHOEVER IS QUICKER TO THE HEART.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
       R.text(tip, SD.W / 2, ty, { align: 'center', color: G.players === 2 && this.sel <= 1 ? 'c' : 'd' });
     }
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
@@ -428,6 +433,7 @@ SD.UI = {
   },
 
   /* ------------------------------------------------------------------ the ledger */
+  openDuels(id) { this.screen = 'duels'; const i = id ? SD.Duel.index(id) : -1; this.duelSel = i >= 0 ? i : Math.min(SD.Duel.beaten(), SD.DUELISTS.length - 1); this.prevDown = SD.input.mouse.down; },
   openLedger() { this.screen = 'ledger'; this.ledCol = 0; this.ledSel = [0, Math.max(0, SD.KEEP_ORDER.indexOf(SD.Ledger.worn()) + 1)]; this.prevDown = SD.input.mouse.down; },
   // the keepsake rows: wear nothing, then each keepsake
   ledgerKeeps() { return [null].concat(SD.KEEP_ORDER); },
