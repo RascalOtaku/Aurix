@@ -1010,6 +1010,12 @@ function stateHash(R) {
     S.update(W, R, SD.DT);
     eq(e.kind, 'glitch', 'the outlaw is a glitch now'); assert(Math.abs(e.hp / e.maxHp - 0.5) < 0.01, 'and keeps its wounds');
     eq(f.kind, 'rustler', 'a rustler is a rustler in any century'); eq(e.crossed, 1); assert(!f.crossed);
+    // every pair settles in one swap: a bandit and a bomber in 2089 change once and stay changed
+    for (const [a, b] of Object.entries(SD.SEAM_PAIRS)) { eq(SD.SEAM_PAIRS[b], a, a + ' comes back'); assert(SD.SEAM_ERA(a) !== SD.SEAM_ERA(b), a + ' and ' + b + ' are of different centuries'); }
+    { const bd = R.spawnEnemy('bandit', 220, 320), bm = R.spawnEnemy('bomber', 230, 340); bd.spawnT = bm.spawnT = 0;
+      for (let i = 0; i < 5; i++) S.update(W, R, SD.DT);
+      eq(bd.kind, 'enforcer'); eq(bm.kind, 'drone'); eq(bd.crossed, 1, 'one crossing, not a flicker'); eq(bm.crossed, 1);
+      bd.dead = bm.dead = true; }
     W.seam.ph = Math.PI / 2; W.seam.amp = W.w / 2 - 40; S.update(W, R, SD.DT); eq(e.kind, 'outlaw', 'and back again');
     // a kill on the line, and one well off it
     W.seam.amp = 0; W.seam.ph = 0; W.seam.c = 800; S.update(W, R, SD.DT);

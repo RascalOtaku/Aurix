@@ -11,7 +11,9 @@
 
 /* who an enemy becomes on the other side of the seam (and back again) */
 SD.SEAM_PAIRS = { outlaw: 'glitch', glitch: 'outlaw', bandit: 'enforcer', enforcer: 'bandit', bomber: 'drone', drone: 'bomber' };
-SD.SEAM_ERA = k => SD.ENEMIES[k] && SD.ENEMIES[k].rift ? 'b' : 'a';   // a: 1864, b: 2089
+// which century a kind belongs to, taken from the pairs themselves so a crossing always settles in one swap
+SD.SEAM_2089 = { glitch: 1, enforcer: 1, drone: 1 };
+SD.SEAM_ERA = k => SD.SEAM_2089[k] ? 'b' : 'a';   // a: 1864, b: 2089
 
 SD.Seam = {
   NEAR: 26,           // a kill this close to the line is a kill on the seam
