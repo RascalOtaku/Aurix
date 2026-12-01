@@ -57,6 +57,8 @@ SD.FEATS = [
   // Act IV
   { id: 'dawnrail', name: 'END OF THE LINE',   line: 'REACH DAWN ON THE IRON HORSE.' },
   { id: 'mountain', name: 'MIND THE MOUNTAIN', line: 'LET ONE TUNNEL TAKE FIVE RIDERS OFF THE GROUND.' },
+  { id: 'feud',     name: 'BAD BLOOD',         line: 'SETTLE A FEUD: DROP THE OUTLAW WHO SHOT YOU DEAD WHEN HE COMES BACK FOR YOU.' },
+  { id: 'legend',   name: 'TALL TALE',         line: 'SETTLE A FEUD WITH A LEGEND: AN OUTLAW WHO HAS SHOT YOU DEAD FIVE TIMES.' },
   // the long trail
   { id: 'trailend', name: 'THE LONG TRAIL',    line: 'RIDE ALL FIVE LEGS OF THE LONG TRAIL TO DAWN.' },
   { id: 'quickhand', name: 'QUICKEST IN TWO CENTURIES', line: 'OUTDRAW MARSHAL-7 IN A SHOWDOWN.' },
@@ -129,6 +131,7 @@ SD.Ledger = {
     on('markedDown', () => this.bump('marked'));
     on('seamKill', () => { if (++this.T.seamKills >= 10) this.award('online'); });
     on('railSmash', (R, e, n) => { if (n >= 5) this.award('mountain'); });
+    on('feudDown', (R, e) => { this.award('feud'); if (e && e.feud && e.feud.rank >= SD.FEUD.MAX) this.award('legend'); });
   },
   // lifetime kills are kept a wave at a time, not on every kill
   flush() { const T = this.T; if (T && T.kills) { const n = T.kills; T.kills = 0; this.bump('kills', n); } },

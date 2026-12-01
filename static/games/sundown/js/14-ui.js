@@ -18,6 +18,8 @@ SD.UI = {
     const news = [];
     if (b && b.opened.length) news.push('NEW ON THE BOARD: ' + b.opened.join(', '));
     const k = res && res.ledger && res.ledger.keeps;
+    const fl = res && res.mode === 'trail' && SD.Feud && SD.Feud.line(res.feud);   // the trail's end screen has no room for it: a toast
+    if (fl) news.push(fl.text);
     if (k && k.length) news.push('NEW KEEPSAKE: ' + k.map(id => SD.KEEPSAKES[id].name).join(', ') + '. WEAR IT FROM THE LEDGER');
     if (news.length) this.toast(news.join('\n'), k && k.length && !(b && b.opened.length) ? 'c' : 'g');
   },
@@ -102,6 +104,7 @@ SD.UI = {
       { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
       (T => ({ label: 'THE LONG TRAIL', act: 'trail', right: T ? 'LEG ' + (T.leg + 1) + '/' + SD.Trail.LEGS + (T.np === 2 ? ' POSSE' : '') : best(SD.Trail.bestKey(n)) ? 'BEST ' + best(SD.Trail.bestKey(n)) : 'FIVE LEGS, THREE TOWNS', rightColor: T ? 'c' : 'd' }))(SD.Trail.live()),
       { label: 'SHOWDOWN', act: 'duels', right: n === 2 ? 'DUEL A FRIEND' : SD.Duel.beaten() ? Math.min(SD.Duel.beaten(), SD.DUELISTS.length) + '/' + SD.DUELISTS.length + ' SHOT' : 'EIGHT GUNS ON THE STREET', rightColor: SD.Duel.beaten() >= SD.DUELISTS.length ? 'g' : 'd' },
+      (f => ({ label: 'BAD BLOOD', act: 'feud', right: f ? SD.Feud.call(f) + ' WAITS FOR YOU' : (n => n ? n + ' ON BOOT HILL' : 'NOBODY GUNNING FOR YOU')(SD.Feud.hill().filter(g => g.how === 'shot').length), rightColor: f ? 'r' : 'd' }))(SD.Feud.live()),
       { label: 'BOUNTY BOARD', act: 'board', right: SD.Bounty.total() + '/' + SD.Bounty.max(), rightColor: 'y', star: true },
       { label: 'CUSTOM NIGHT', act: 'custom', disabled: !SD.Bounty.customOpen(),
         right: SD.Bounty.customOpen() ? (SD.Game.custom.mut.length ? SD.Game.custom.mut.length + (SD.Game.custom.mut.length > 1 ? ' RULES' : ' RULE') : 'SET THE RULES') : 'NEEDS ' + SD.Bounty.CUSTOM_NEED + ' STARS', rightColor: SD.Bounty.customOpen() ? 'c' : 'd' },
@@ -117,6 +120,7 @@ SD.UI = {
     if (this.screen === 'custom') return this.updateCustom(G, inp);
     if (this.screen === 'ledger') return this.updateLedger(G, inp);
     if (this.screen === 'duels') return SD.Duel.updateLadder(G, inp);
+    if (this.screen === 'feud') return SD.Feud.update(G, inp);
     if (this.screen !== 'title') {
       const pt = this.pointer(inp);
       if (inp.back || inp.confirm || pt.click) { this.screen = 'title'; SD.audio.play('select'); }
@@ -142,6 +146,7 @@ SD.UI = {
       if (a === 'map') { this.pickMap(G, 1); return; }
       if (a === 'trail') { if (SD.Trail.live()) G.toCamp(); else G.newTrail(); return; }
       if (a === 'duels') { this.openDuels(); return; }
+      if (a === 'feud') { SD.Feud.open(); return; }
       if (a === 'players') { G.setPlayers(3 - G.players); return; }
       G.start(a, {});
     }
@@ -161,6 +166,7 @@ SD.UI = {
     if (this.screen === 'custom') return this.drawCustom(G);
     if (this.screen === 'ledger') return this.drawLedger(G);
     if (this.screen === 'duels') return SD.Duel.drawLadder(G);
+    if (this.screen === 'feud') return SD.Feud.draw(G);
     if (this.screen === 'controls') return this.drawControls();
     if (this.screen === 'credits') return this.drawCredits();
     const t = G.t;
@@ -169,10 +175,10 @@ SD.UI = {
     this.bigText('SUNDOWN', SD.W / 2, 56, 'o', 3, 'center');
     const m = SD.map(G.mapId);
     R.text(m.blurb, SD.W / 2, 118, { align: 'center', color: m.era === '2089' ? 'c' : m.era === 'seam' ? 'm' : 'd' });
-    const items = this.titleItems();
-    R.panel(SD.W / 2 - 150, 129, 300, items.length * 13 + 10, { corner: m.era === '2089' ? '#3ce0ff' : m.era === 'seam' ? '#ff3ec8' : '#ffd166' });
-    this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh: 13 });
-    const act = (items[this.sel] || {}).act, ty = 129 + items.length * 13 + 16, K = SD.KEEPSAKES[SD.Ledger.worn()];
+    const items = this.titleItems(), lh = items.length > 14 ? 12 : 13;
+    R.panel(SD.W / 2 - 150, 129, 300, items.length * lh + 10, { corner: m.era === '2089' ? '#3ce0ff' : m.era === 'seam' ? '#ff3ec8' : '#ffd166' });
+    this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh });
+    const act = (items[this.sel] || {}).act, ty = 129 + items.length * lh + 16, K = SD.KEEPSAKES[SD.Ledger.worn()];
     if (act === 'daily') { // the day's ill wind
       const M = SD.MUTATORS[SD.dailyMut(SD.dailySeed().key)[0]];
       R.text("TODAY'S ILL WIND: " + M.name, SD.W / 2, ty, { align: 'center', color: 'o' });
@@ -185,7 +191,8 @@ SD.UI = {
         : act === 'custom' ? 'PICK ANY OF THE ELEVEN RULES AND RIDE THE STORY OR THE ENDLESS NIGHT UNDER THEM'
         : act === 'ledger' ? 'EVERY FEAT YOU PULL OFF IS WRITTEN DOWN. SOME EARN A KEEPSAKE TO CARRY.'
         : act === 'trail' ? 'ONE NIGHT ACROSS ALL THREE TOWNS. PICK YOUR FORKS, CARRY YOUR GUNS, STACK YOUR BOONS.'
-        : act === 'duels' ? 'NO WAVES, NO SALOON. ONE GUNSLINGER, ONE BELL, AND WHOEVER IS QUICKER TO THE HEART.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
+        : act === 'duels' ? 'NO WAVES, NO SALOON. ONE GUNSLINGER, ONE BELL, AND WHOEVER IS QUICKER TO THE HEART.'
+        : act === 'feud' ? 'WHOEVER SHOOTS YOU DEAD REMEMBERS IT, AND COMES LOOKING FOR YOU IN YOUR NEXT STORY OR ENDLESS NIGHT.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
       R.text(tip, SD.W / 2, ty, { align: 'center', color: G.players === 2 && this.sel <= 1 ? 'c' : 'd' });
     }
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
@@ -855,6 +862,8 @@ SD.UI = {
     if (r.won && C && r.goal < 10) { this.bigText('BOUNTY PAID', SD.W / 2, 34, 'y', 3, 'center'); R.text(C.name + ': ' + SD.fmtMoney(C.reward) + ' REWARD', SD.W / 2, 96, { align: 'center', color: 'w' }); }
     else if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text(r.mode === 'endless' ? 'THE NIGHT FINALLY ENDS' : (r.players === 2 ? 'THE POSSE HELD ' : 'YOU HELD ') + SD.map(r.map).name + ' UNTIL SUNRISE', SD.W / 2, 96, { align: 'center', color: 'w' }); }
     else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('AT ' + SD.fmtClock(r.clock) + ', WAVE ' + r.wave + (r.mode === 'daily' ? '  //  DAILY RIDE' : C ? '  //  THE POSTER STAYS UP' : ''), SD.W / 2, 96, { align: 'center', color: 'w' }); }
+    const fl = SD.Feud && SD.Feud.line(r.feud);
+    if (fl) R.text(fl.text, SD.W / 2, 106, { align: 'center', color: fl.color, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
     R.panel(SD.W / 2 - 140, 116, 280, 132, { corner: r.won ? '#ffd166' : '#ff4d4d' });
     const st = [['SCORE', r.score + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? 'y' : 'w'], ['BEST', r.best, 'd'], ['WAVES', r.wave, 'w'], ['OUTLAWS DOWN', r.kills, 'w'],
       ['BEST COMBO', 'x' + r.bestCombo, 'w'], ['ACCURACY', r.acc + '%', 'w'], ['BOUNTY EARNED', SD.fmtMoney(r.bounty), 'y']];

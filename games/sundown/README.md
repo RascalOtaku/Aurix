@@ -51,7 +51,7 @@ rules on Rainwire for ten waves. Four stars open CUSTOM NIGHT: pick any of the e
 story or endless, and the score multiplier moves with each one (records are kept per set of rules).
 The Daily Ride now blows an ill wind: one of the rules, the same for everyone that day.
 
-**The Ledger.** Thirty-two feats, written down the first time you pull them off and kept for good:
+**The Ledger.** Thirty-four feats, written down the first time you pull them off and kept for good:
 reach dawn without buying whiskey, clear a wave without taking a hit, drop five outlaws with one stick
 of dynamite (chains count), ten kills in one stretch of focus, each boss, a combo of forty, and some
 that count up across every night (a thousand outlaws, five rescues as a posse, three Daily Rides).
@@ -59,6 +59,16 @@ Seven of them earn a keepsake, one small thing you carry into a story or endless
 BIBLE (20 more health), SILVER SPURS (dash back a quarter faster), the POWDER HORN (four sticks, wider
 blasts) and four more. Wear one from THE LEDGER on the title. Keepsakes never ride a poster or the
 Daily Ride, and a night with one keeps its own best score, so the plain records stay plain.
+
+**Bad blood.** Whoever shoots you dead remembers it. The outlaw who lands the last shot of a lost
+night, on any mode but a showdown, gets a name (SILAS "SNAKE-EYE" CALLOWAY, or UNIT KESTREL-9 "THE
+LOOP" if he came through the rift) and a trick that fits how he did it, and rides into your next story
+or endless night looking for you: halfway through a wave, in red, a head taller, with a price on his
+head. Drop him and the feud is settled and he goes up on Boot Hill. Let him shoot you dead again and he
+grows: a rank (up to five), a new trick (thick hide, silver spurs, a dead eye, a quick draw, his own gang,
+snake oil, or getting back up the first time you drop him) and a later wave. Somebody else shooting you
+dead while he waits starts nothing new. BAD BLOOD on the title shows his poster and Boot Hill, and lets
+you call it off. Settling a feud is a feat, and settling it with a legend is another.
 
 **The ghost of your best.** Ride a town you have a best night on, under the same rules, and that night
 rides with you: a pale gunslinger marked BEST, step for step where you went last time, and a line under
@@ -212,6 +222,7 @@ static/games/sundown/
   js/22-trail.js    the Long Trail: the forked route, camps, boons, and what rides from leg to leg
   js/23-duel.js     Showdown: the duel's own small sim, the eight rivals, the ladder and the street
   js/24-rail.js     Act IV, the Iron Horse: the train, the tunnels, the lost cars and the country going by
+  js/25-feud.js     bad blood: the outlaw who shot you dead, his name, his tricks, his poster and Boot Hill
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
@@ -236,7 +247,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 73 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 77 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
@@ -266,6 +277,11 @@ two people should feel the extra pressure, not a harder game.
 
 v1.3 turned every input into canonical form, which shifts the dice a little. Rechecked after it:
 solo at skill 0.6 reaches dawn in 8 of 10 on Sundown and 10 of 10 on Rainwire, and the posse 8 of 8 on both.
+
+**Bad blood.** Twelve Sundown story runs at skill 0.3 reach dawn 11 times with nobody after you, and 6 to
+9 times with a nemesis of rank one to five in them (FEUD=3:outlaw node bot.js 12 story 0.3). He rarely
+lands the last shot on the bot himself; what he does is cost health in the middle of a wave, which is
+what ends the nights later on. The money and the bottle he drops pay some of it back.
 
 **Bounty Board.** Every poster was ridden 8 times at skill 0.6. The early posters finish 7 or 8 of 8;
 HIGH NOON and THE IRON STAR 5, LEAD RAIN 3, and the last two (THE LONG RIDE, THE MIDNIGHT MAN) 2 of 8,

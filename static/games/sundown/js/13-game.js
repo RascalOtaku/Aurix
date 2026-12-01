@@ -40,7 +40,7 @@ SD.Game = {
       SD.Trail.ride(T, o.fork);   // written down before the leg starts, so a closed tab cannot re-roll the fork
       this.run = new SD.Run(SD.Trail.runOpts(T, o.fork));
     } else
-    this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut, keep });
+    this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut, keep, feud: SD.Feud ? SD.Feud.forRun(mode) : null });
     this.replay = null;
     SD.input.coop = this.run.np === 2;
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
@@ -99,6 +99,7 @@ SD.Game = {
     if (won && this.mode === 'story') SD.store.set(SD.beatKey(R.mapId), true);
     if (R.contract) { res.contract = R.contract; res.bounty2 = SD.Bounty.record(SD.contract(R.contract), won, R.score); }
     res.mut = R.mut.slice(); res.goal = R.goal; res.keep = R.keep;
+    res.feud = SD.Feud ? SD.Feud.after(R, won) : null;   // bad blood: settled, grown, or a new one started
     res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     // keep the night: always as the last run, and as a best when it beat the old one
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
@@ -118,6 +119,7 @@ SD.Game = {
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
       acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, mode: 'trail', clock: R.clock, map: R.mapId, players: R.np, mut: R.mut.slice(), goal: R.goal };
     res.trail = T ? SD.Trail.after(T, R, won, this.opts.fork | 0) : { done: true, dead: !won, total: R.score, towns: 1, leg: 0 };
+    res.feud = SD.Feud ? SD.Feud.after(R, won) : null;
     res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
     if (rep) SD.Replay.save('last', rep);
@@ -320,6 +322,9 @@ SD.Game = {
     on('reviving', () => A.play('blip', 0.5));
     on('supply', (cash, pts) => { A.play('buy'); G.say('SUPPLY CRATE', 'HEALTH, A STICK OF DYNAMITE, FULL GUNS' + (pts ? '  //  PURSE CASHED: +' + pts : ''), { color: 'y', dur: 2.2, big: false }); });
     on('marked', () => { A.play('wave', 0.6); G.say('A MARKED MAN RIDES IN', 'TRIPLE SCORE AND FOUR TIMES THE BOUNTY, IF YOU CAN DROP THEM', { color: 'y', dur: 2.2, big: false }); });
+    on('feudRise', (e, F) => { A.play('boss', 0.7); shake(7); SD.input.rumble(0.6, 300); G.say(F.name, SD.FEUD.RIDE[F.rank] || SD.FEUD.RIDE[1], { color: 'r', subColor: 'o', dur: 3.2, big: false }); });
+    on('feudGrit', e => { A.play('boss', 0.5); shake(6); G.say('NOT YET', SD.Feud.call(e.feud) + ' GETS BACK UP', { color: 'r', dur: 1.6, big: false }); });
+    on('feudDown', (e, b) => { A.play('clear'); shake(12); G.whiteout = 0.45; G.say('FEUD SETTLED', SD.Feud.call(e.feud) + ' IS DONE  //  +' + SD.fmtMoney(b), { color: 'y', dur: 3, big: true }); });
     on('markedDown', (e, b) => { A.play('clear', 0.7); G.say('BOUNTY COLLECTED', '+' + SD.fmtMoney(b), { color: 'y', dur: 1.6, big: false }); });
     on('revive', p => { A.play('whiskey'); if (G.run && G.run.phase !== 'clear') G.say('P' + (p.idx + 1) + ' IS BACK UP', '', { color: 'g', dur: 1.4, big: false }); });
     on('hitEnemy', (e, b) => {
@@ -529,11 +534,12 @@ SD.Game = {
       if (e.d.rift) Rr.glow(e.d.ai === 'glitch' ? 'cyan' : 'pink', e.x, e.y - 18 - (e.d.lift || 0), e.boss ? 2.4 : 0.5, 0.25);
       if (e.marked) Rr.glow('fire', e.x, e.y - 20 - (e.d.lift || 0), 0.7, 0.3 + 0.15 * Math.sin(G.t * 6));
     }
+    if (R.feudE && SD.Feud) SD.Feud.drawOver(G, R);
     // damage numbers
     for (const f of R.floaters) {
       const sx = f.x - Rr.cam.x, sy = f.y - Rr.cam.y;
       if (sx < -20 || sx > SD.W + 20 || sy < -20 || sy > SD.H + 20) continue;
-      Rr.text(f.crit ? f.v + '!' : f.v, sx, sy, { align: 'center', color: f.seam ? 'm' : f.crit ? 'y' : 'w', alpha: Math.min(1, f.t * 3) });
+      Rr.text(f.crit ? f.v + '!' : f.v, sx, sy, { align: 'center', color: f.feud ? 'r' : f.seam ? 'm' : f.crit ? 'y' : 'w', alpha: Math.min(1, f.t * 3) });
     }
     // the rift wavefront: scanline bands while it spreads
     if (rift && W.rift.r < W.rift.max) {
@@ -566,6 +572,7 @@ SD.Game = {
     const o = { shadow: d.fly ? 0 : e.r * 0.9, scale: d.scale || 1, lift: d.lift ? d.lift + Math.sin(t * 3 + e.id) * 3 : 0 };
     if (e.flash > 0) o.flash = 1;
     if (d.tint) o.tint = [0, 0.18, 0];
+    if (e.feud) o.hue = ['#ff2a2a', 0.16];   // bad blood: a red cast on the man who is after you
     if (e.spawnT > 0) { o.alpha = SD.clamp(1 - e.spawnT / 0.6, 0, 1); if (d.rift) o.tint = [0, 0.8, (SD.fx() * 10 - 5) | 0]; }
     if (e.dead) { o.alpha = SD.clamp(1 - e.deadT / 0.9, 0, 1); o.flash = e.deadT < 0.08 ? 1 : 0; if (d.fly) return; }
     if (d.ai === 'glitch' && SD.fx() < 0.06) o.tint = [0, 0.7, (SD.fx() * 12 - 6) | 0];

@@ -110,6 +110,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     if (R.contract) { this.head.contract = R.contract; this.head.goal = R.goal; }
     if (R.keep) this.head.keep = R.keep;
     if (R.trail) this.head.trail = SD.Trail.pack(R.trail);
+    if (R.feud) this.head.feud = SD.Feud.norm(R.feud);
   }
   Recorder.prototype.push = function (R, inps) {
     if (R.steps % CHECK_EVERY === 0) this.checks.push([R.steps, stateHash(R)]);
@@ -134,6 +135,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (h.contract) { out.contract = h.contract; out.goal = h.goal; }
       if (h.keep) out.keep = h.keep;
       if (h.trail) out.trail = SD.Trail.pack(h.trail);
+      if (h.feud) out.feud = SD.Feud.norm(h.feud);
       return out;
     },
     // made before the daily ride had an ill wind (v1.4)? compares the version numbers, not the strings
@@ -159,6 +161,8 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (rep.keep != null && (!SD.isKeep || !SD.isKeep(rep.keep) || !SD.keepAllowed(rep.mode))) return 'KEEPSAKE THIS VERSION DOES NOT KNOW';
       // a leg of the long trail rides with what it carried in; anything else carries nothing
       if (rep.mode === 'trail' ? !(SD.Trail && SD.Trail.norm(rep.trail, rep.players)) : rep.trail != null) return 'DAMAGED REPLAY';
+      // bad blood rides story and endless nights only, as a nemesis this version can read
+      if (rep.feud != null && (!SD.Feud || !SD.feudOk(rep.mode) || !SD.Feud.norm(rep.feud))) return 'DAMAGED REPLAY';
       return null;
     },
 
@@ -166,7 +170,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
        drift is the step where the sim first disagreed with the recording, if it ever did. */
     player(rep) {
       const why = SD.Replay.problem(rep); if (why) throw new Error(why);
-      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal, keep: rep.keep, trail: rep.trail });
+      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal, keep: rep.keep, trail: rep.trail, feud: rep.feud });
       const P = { rep, R, dec: rep.st.map(s => new Decoder(s)), ci: 0, ei: 0, drift: null, done: false, shops: [] };
       // a cut-off or edited stream ends playback as out of step instead of throwing out of the game loop
       P.advance = function () {
