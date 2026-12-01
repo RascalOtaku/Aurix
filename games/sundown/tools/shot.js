@@ -33,6 +33,27 @@ async function main() {
   };
   G.init();
   SD.input.mouse.x = 400; SD.input.mouse.y = 200;
+  // bad blood: the title row, the man coming back for you, him on the street, the end screen that names him, the poster and Boot Hill
+  const feudShots = () => {
+    SD.store.set('feud', null); SD.store.set('feud.hill', []);
+    SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown');
+    G.start('daily'); { const R = G.run; for (let i = 0; i < 60 * 3; i++) G.stepFrame(SD.DT, SD.blankInput()); const o = R.spawnEnemy('outlaw', R.p.x + 70, R.p.y + 10); o.spawnT = 0; R.p.hp = 1; R.p.inv = 0; R.hurtBy = o.id; R.hurtPlayer(9, o.x, o.y); R.hurtBy = 0; }
+    for (let i = 0; i < 60 * 3 && G.state === 'play'; i++) G.stepFrame(SD.DT, SD.blankInput());
+    G.draw(); save('57-feud-shot-dead');
+    const F = SD.Feud.live(); F.rank = 3; F.kills = 3; F.traits = ['eye', 'gang', 'grit']; SD.store.set('feud', F);
+    SD.store.set('feud.hill', [{ name: 'AMOS "COLD SUPPER" STRAND', kind: 'bandit', rank: 2, kills: 2, born: Date.now() - 4e8, died: Date.now() - 2e8, how: 'shot', epitaph: 'HE HAD IT COMING' },
+      { name: 'UNIT VANTA-41 "DEAD PIXEL"', kind: 'glitch', rank: 1, kills: 1, born: Date.now() - 6e8, died: Date.now() - 5e8, how: 'shot', epitaph: 'END OF LINE' },
+      { name: 'RANCE "LUCKY" DOOLEY', kind: 'rustler', rank: 1, kills: 1, born: Date.now() - 9e8, died: Date.now() - 8e8, how: 'let', epitaph: 'LET GO. HE RODE OFF SOUTH' }]);
+    G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'feud'); G.t = 40; G.draw(); save('58-title-feud');
+    SD.Feud.open(); G.draw(); save('59-feud-poster');
+    G.start('story', {}); SD.input.mode = 'kb';
+    play(400, { god: true, until: R => R.feudE && R.feudE.spawnT <= 0 && G.banner && G.banner.t > 0.6 }); G.draw(); save('60-feud-rides-in');
+    play(60, { god: true, until: R => R.feudE && !R.feudE.dead && Math.hypot(R.feudE.x - R.p.x, R.feudE.y - R.p.y) < 180 && R.bullets.length > 3 }); G.draw(); save('61-feud-street');
+    play(90, { god: true, until: R => R.feudDown && G.banner && G.banner.title === 'FEUD SETTLED' && G.banner.t > 0.3 }); G.draw(); save('62-feud-settled');
+    G.toTitle(); SD.Feud.open(); G.draw(); save('63-boot-hill');
+    SD.store.set('feud', null); SD.store.set('feud.hill', []); G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
+  };
+  if (args.includes('--feud')) { feudShots(); return; }
   G.t = 40; G.draw(); save('01-title');
 
   G.start('story'); G.run.seed = 7;
@@ -206,6 +227,7 @@ async function main() {
   while (G.run.wave < 10) play(60, { god: true, stopAtShop: true }) && (brain.shop(G.run), G.state = 'play', G.run.leaveShop());
   play(60, { god: true, until: R => R.boss && R.phaseT > 4 && Math.abs(R.boss.x - R.p.x) < 260 && Math.abs(R.boss.y - R.p.y) < 140 }); G.draw(); save('56-rail-revenant');
   G.toTitle(); G.setMap('sundown'); SD.Ghost.set(true);
+  feudShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;

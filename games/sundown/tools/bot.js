@@ -14,6 +14,9 @@ async function main() {
   if (mode0.startsWith('contract:') && !C) throw new Error('no such poster: ' + mode0);
   if (keep && !SD.isKeep(keep)) throw new Error('no such keepsake: ' + keep + ' (one of ' + SD.KEEP_ORDER.join(', ') + ')');
   const ro = C ? { mode: 'contract', contract: C.id, map: C.map } : { mode: mode0, mut, map, keep };
+  // FEUD=3:outlaw rides a rank three nemesis of that kind into every night (his tricks: the first ones on the list)
+  if (process.env.FEUD) { const [rk, kind] = process.env.FEUD.split(':'), r = +rk; ro.feud = { name: 'TEST "BOT" NEMESIS', kind: kind || 'outlaw', rank: r, traits: (process.env.TRICKS ? process.env.TRICKS.split(',') : SD.FEUD.ORDER).slice(0, r) }; if (!SD.Feud.norm(ro.feud)) throw new Error('bad FEUD'); }
+  let feudDown = 0, feudKill = 0;
   const waves = {}, deaths = {}, ends = [], stuck = [];
   const t0 = Date.now();
   for (let i = 0; i < runs; i++) {
@@ -34,9 +37,11 @@ async function main() {
     }
     if (R.dead) deaths[R.wave] = (deaths[R.wave] || 0) + 1;
     else if (!R.won) { stuck.push({ seed: 1000 + i * 7919, wave: R.wave, phase: R.phase, left: R.queue.length, alive: R.enemies.filter(e => !e.dead).map(e => e.kind + '@' + (e.x | 0) + ',' + (e.y | 0)) }); }
+    if (R.feudDown) feudDown++; else if (R.dead && R.feudE && R.killer === R.feudE.id) feudKill++;
     ends.push({ wave: R.wave, won: R.won, score: R.score, kills: R.kills, acc: R.shots ? R.hits / R.shots : 0, downs });
   }
   const won = ends.filter(e => e.won).length, avg = k => (ends.reduce((a, e) => a + e[k], 0) / ends.length);
+  if (ro.feud) console.log('nemesis ' + JSON.stringify(ro.feud.traits) + ': settled ' + feudDown + ', shot the bot dead ' + feudKill);
   console.log(`${runs} ${mode} runs on ${map} at skill ${skill}${players > 1 ? ', posse of two' : ''} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   if (C) { const sc = ends.map(e => e.score).sort((a, b) => a - b), q = f => sc[Math.min(sc.length - 1, Math.floor(f * sc.length))];
     console.log(`poster ${C.id}: finished ${won}/${runs}; scores p25 ${q(0.25)} p50 ${q(0.5)} p75 ${q(0.75)} max ${sc[sc.length - 1]}; stars now at ${C.stars.join(' / ')}; won scores ${ends.filter(e => e.won).map(e => e.score).join(' ')}`); }

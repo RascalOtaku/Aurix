@@ -469,7 +469,7 @@ function stateHash(R) {
   const clone = o => JSON.parse(JSON.stringify(o));
   const recordRun = (o) => {
     o = o || {};
-    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1, mut: o.mut, contract: o.contract, keep: o.keep });
+    const R = new SD.Run({ mode: o.mode || 'story', seed: o.seed || 31, map: o.map || 'sundown', players: o.players || 1, mut: o.mut, contract: o.contract, keep: o.keep, feud: o.feud });
     if (o.god) R.godMode = true;
     const B = makeBrain(SD, { seed: o.brain || 4, skill: o.skill == null ? 1 : o.skill }), B2 = makeBrain(SD, { seed: (o.brain || 4) + 1, skill: 1, seat: 1 });
     for (let i = 0; i < (o.secs || 120) * 60 && !R.dead && !R.won; i++) {
@@ -1284,6 +1284,128 @@ function stateHash(R) {
     assert(!G.duel.won);
     for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
     G.stepFrame(S.DT, conf()); eq(G.state, 'duel', 'shot down, straight back in'); eq(G.duel.opp, 'vane'); eq(G.duel.round, 0);
+  });
+
+
+  /* ------------------------------------------------------------------ bad blood */
+  const SILAS = { name: 'SILAS "SNAKE-EYE" CALLOWAY', kind: 'outlaw', rank: 2, traits: ['eye', 'gang'] };
+  const clearFeud = () => { SD.store.set('feud', null); SD.store.set('feud.hill', []); };
+  await test('bad blood: a nemesis the sim trusts, who rides in halfway through his wave with his tricks and his gang', () => {
+    const N = SD.Feud.norm;
+    eq(JSON.stringify(N(SILAS)), JSON.stringify(SILAS));
+    eq(N(Object.assign({}, SILAS, { kind: 'reynolds' })), null, 'no bosses'); eq(N(Object.assign({}, SILAS, { kind: 'turret' })), null, 'no turrets');
+    eq(N(Object.assign({}, SILAS, { rank: 3 })), null, 'one trick per rank'); eq(N(Object.assign({}, SILAS, { traits: ['eye', 'eye'] })), null, 'no trick twice');
+    eq(N(Object.assign({}, SILAS, { rank: 1.5, traits: ['eye'] })), null); eq(N(Object.assign({}, SILAS, { traits: ['eye', 'wings'] })), null); eq(N(null), null);
+    eq(SD.Feud.call(SILAS), 'SNAKE-EYE');
+    // the poster's wave is the one he really comes on: a boss's wave pushes him to the next
+    for (const id of SD.MAP_ORDER) for (let rank = 1; rank <= 5; rank++) {
+      const F0 = { name: 'X "Y" Z', kind: 'outlaw', rank, traits: SD.FEUD.ORDER.slice(0, rank) }, Rr = new SD.Run({ mode: 'story', seed: 2, map: id, feud: F0 });
+      let n = 0; while (Rr.feudAt < 0 && n++ < 12) Rr.nextWave();
+      eq(Rr.wave, SD.Feud.arrives(F0, id), id + ' rank ' + rank);
+    }
+    eq(new SD.Run({ mode: 'daily', seed: 3, feud: SILAS }).feud, null, 'never on a daily'); eq(new SD.Run({ mode: 'contract', contract: SD.CONTRACTS[0].id, feud: SILAS }).feud, null);
+    eq(new SD.Run({ mode: 'endless', seed: 3, feud: SILAS }).feud.name, SILAS.name, 'endless nights too');
+    const plain = new SD.Run({ mode: 'story', seed: 5 }), R = new SD.Run({ mode: 'story', seed: 5, feud: SILAS }), ev = [];
+    SD.bus.on('feudRise', (e, F) => ev.push(F.name));
+    eq(SD.Feud.at(R.feud, R), 4, 'rank two rides in at the fourth wave');
+    eq(JSON.stringify(plain.queue), JSON.stringify(R.queue), 'the first waves are the same night');
+    R.wave = 3; R.nextWave(); eq(R.wave, 4); assert(R.feudAt >= 0, 'his place in the queue'); eq(R.queue[R.feudAt], 'outlaw');
+    R.phase = 'wave'; const total = R.waveTotal; let n = 0;
+    while (!R.feudE && n++ < 200) { R.spawnT = 0; for (const e of R.enemies) e.dead = true; R.enemies = []; R.updateSpawns(SD.DT); }
+    const e = R.feudE; assert(e && e.feud, 'he came'); eq(ev[ev.length - 1], SILAS.name);
+    eq(SD.ENEMIES.outlaw.dmg, 9, 'the shared table is untouched'); assert(Math.abs(e.d.dmg - 9 * (1.25 + 0.12 * 2) * 1.5) < 1e-9, 'meaner, and a dead eye: ' + e.d.dmg); eq(e.d.burst, SD.ENEMIES.outlaw.burst + 1); assert(e.maxHp >= SD.ENEMIES.outlaw.hp * 4, 'a tough man: ' + e.maxHp);
+    eq(R.enemies.length, 4, 'he brought his gang'); eq(R.waveTotal, total + 3);
+    eq(R.bountyOf(e), SD.ENEMIES.outlaw.bounty * 7, 'a rank two price on his head');
+    R.nextWave(); eq(R.feudAt, -1, 'once a night');
+    // won't stay down, then settled
+    const G2 = fresh({ feud: { name: 'JEB "TWO-BIT" PIKE', kind: 'rustler', rank: 2, traits: ['spurs', 'grit'] } }), r2 = G2.spawnEnemy('rustler', G2.p.x + 200, G2.p.y);
+    r2.spawnT = 0; SD.Feud.rise(G2, r2); assert(Math.abs(r2.d.speed - SD.ENEMIES.rustler.speed * 1.4 * 1.1) < 1e-9, 'silver spurs');
+    G2.damageEnemy(r2, 1e6, null, 0); assert(!r2.dead, 'NOT YET'); assert(Math.abs(r2.hp - r2.maxHp * 0.35) < 1e-6);
+    const sc = G2.score; G2.damageEnemy(r2, 1e6, null, 0); assert(r2.dead && G2.feudDown, 'down for good'); assert(G2.score - sc >= SD.ENEMIES.rustler.score * 6);
+    assert(G2.pickups.some(p => p.kind === 'health'), 'he always drops a bottle');
+    // snake oil and thick hide
+    const G3 = fresh({ feud: { name: 'UNIT NULL-9 "THE LOOP"', kind: 'glitch', rank: 2, traits: ['oil', 'hide'] } }), r3 = G3.spawnEnemy('glitch', G3.p.x + 200, G3.p.y);
+    r3.spawnT = 0; SD.Feud.rise(G3, r3); G3.damageEnemy(r3, 30, null, 0); eq(r3.kx, 0, 'no knockback'); const low = r3.hp;
+    for (let i = 0; i < 60 * 2; i++) SD.Feud.tick(G3, r3, SD.DT); eq(r3.hp, low, 'not while you keep at him');
+    for (let i = 0; i < 60 * 2; i++) SD.Feud.tick(G3, r3, SD.DT); assert(r3.hp > low, 'patched up once you stop');
+  });
+
+  await test('bad blood after the night: who shot you dead gets a name, grows when he does it again, and goes up on Boot Hill', () => {
+    clearFeud();
+    // shot dead by an outlaw's bullet: the sim saw who
+    const R = fresh({ seed: 8 }), p = R.p, o = R.spawnEnemy('outlaw', p.x + 60, p.y), r = R.spawnEnemy('rustler', p.x - 30, p.y);
+    o.spawnT = r.spawnT = 0; p.hp = 1;
+    R.enemyShoot(o, SD.ang(o.x, o.y, p.x, p.y));
+    for (let i = 0; i < 60 && !R.dead; i++) R.updateBullets(SD.DT);
+    assert(R.dead); eq(R.killer, o.id, 'the outlaw, not the rustler standing closer');
+    let x = SD.Feud.after(R, false); eq(x.k, 'born'); eq(x.f.kind, 'outlaw'); eq(x.f.rank, 1); eq(JSON.stringify(x.f.traits), '["eye"]');
+    const F = SD.Feud.live(); eq(F.name, x.f.name); assert(/^[A-Z]+ "[A-Z -]+" [A-Z]+$/.test(F.name), F.name);
+    eq(SD.Feud.forRun('story').name, F.name); eq(SD.Feud.forRun('daily'), null);
+    // a boss or a turret that shoots you dead starts nothing, even with an outlaw standing right there
+    for (const k of ['reynolds', 'turret']) {
+      clearFeud(); const B = fresh({ seed: 14 }), by = B.spawnEnemy('rustler', B.p.x + 20, B.p.y), boss = B.spawnEnemy(k, B.p.x + 150, B.p.y); by.spawnT = boss.spawnT = 0;
+      B.p.hp = 1; B.hurtBy = boss.id; B.hurtPlayer(5, boss.x, boss.y); B.hurtBy = 0; eq(B.killer, boss.id); eq(SD.Feud.after(B, false), null, k + ' gets no feud, and nor does the bystander');
+    }
+    // the one who did it counts even when he is gone by the end screen
+    clearFeud(); const V = fresh({ seed: 15 }), bm = V.spawnEnemy('bomber', V.p.x + 40, V.p.y); bm.spawnT = 0; V.p.hp = 1; V.hurtBy = bm.id; V.hurtPlayer(5, bm.x, bm.y); V.hurtBy = 0;
+    V.enemies = []; eq(SD.Feud.after(V, false).f.kind, 'bomber');
+    // a fall with nobody to blame starts nothing
+    const Q = fresh({ seed: 9 }); Q.p.hp = 1; Q.hurtPlayer(5, Q.p.x, Q.p.y); assert(Q.dead); eq(Q.killer, 0);
+    clearFeud(); eq(SD.Feud.after(Q, false), null); SD.store.set('feud', F);
+    // he does it again: a rank and a trick
+    const R2 = fresh({ seed: 10, feud: SD.Feud.forRun('story') }), p2 = R2.p, h = R2.spawnEnemy('outlaw', p2.x + 40, p2.y); h.spawnT = 0; SD.Feud.rise(R2, h);
+    p2.hp = 1; R2.hurtBy = h.id; R2.hurtPlayer(5, h.x, h.y); R2.hurtBy = 0; assert(R2.dead);
+    x = SD.Feud.after(R2, false); eq(x.k, 'rose'); eq(x.f.rank, 2); eq(x.f.kills, 2); eq(x.f.traits.length, 2); assert(x.t && x.t !== 'eye');
+    eq(SD.Feud.live().rank, 2); assert(SD.Feud.line(x).text.indexOf('RANK 2') >= 0);
+    // somebody else shoots you while he waits
+    const R3 = fresh({ seed: 11 }), b = R3.spawnEnemy('bandit', R3.p.x + 30, R3.p.y); b.spawnT = 0; R3.p.hp = 1; R3.hurtBy = b.id; R3.hurtPlayer(5, b.x, b.y);
+    x = SD.Feud.after(R3, false); eq(x.k, 'waits'); eq(SD.Feud.live().name, F.name, 'still him');
+    // all the way to a legend, and no further
+    const L = SD.Feud.live(); L.rank = 5; L.traits = ['eye', 'hide', 'spurs', 'quick', 'oil']; SD.store.set('feud', L);
+    const R4 = fresh({ seed: 12, feud: SD.Feud.forRun('endless'), mode: 'endless' }), h4 = R4.spawnEnemy('outlaw', R4.p.x + 40, R4.p.y); SD.Feud.rise(R4, h4);
+    eq(SD.Feud.at(R4.feud, R4), 7); R4.p.hp = 1; R4.hurtBy = h4.id; R4.hurtPlayer(5, h4.x, h4.y);
+    x = SD.Feud.after(R4, false); eq(x.k, 'rose'); eq(x.f.rank, 5); eq(x.t, null); eq(x.f.kills, 3);
+    // settled
+    const R5 = fresh({ seed: 13, feud: SD.Feud.forRun('story') }), h5 = R5.spawnEnemy('outlaw', R5.p.x + 200, R5.p.y); h5.spawnT = 0; SD.Feud.rise(R5, h5);
+    R5.damageEnemy(h5, 1e7, null, 0); assert(R5.feudDown);
+    x = SD.Feud.after(R5, true); eq(x.k, 'settled'); eq(SD.Feud.live(), null); eq(SD.Feud.hill().length, 1); eq(SD.Feud.hill()[0].how, 'shot'); eq(SD.Feud.hill()[0].rank, 5);
+    // a new one, let go without a fight
+    SD.store.set('feud', Object.assign({}, SILAS, { kills: 1, born: 1, map: 'seam' })); const g = SD.Feud.letGo();
+    eq(g.how, 'let'); eq(SD.Feud.live(), null); eq(SD.Feud.hill().length, 2);
+    clearFeud();
+  });
+
+  await test('a night with a nemesis plays back exactly, and a replay cannot smuggle one in', () => {
+    const F1 = { name: 'COLE "SIXES" GANT', kind: 'outlaw', rank: 1, traits: ['gang'] };
+    const a = recordRun({ secs: 300, seed: 31, god: true, feud: F1 });
+    assert(a.R.feudE, 'he rode in: wave ' + a.R.wave); eq(a.rep.feud.name, F1.name);
+    assert(SD.Replay.verify(clone(a.rep)).verified, 'feud night verified');
+    const y = clone(a.rep); delete y.feud; assert(!SD.Replay.verify(y).verified, 'without him it is another night');
+    const z = clone(a.rep); z.feud.rank = 9; eq(SD.Replay.problem(z), 'DAMAGED REPLAY');
+    const d = recordRun({ secs: 20, seed: 3, mode: 'daily' }); d.rep.feud = F1; assert(SD.Replay.problem(d.rep), 'no nemesis on a daily');
+  });
+
+  await test('bad blood live: he rides your next story night, the title shows him, the end screen names him, and settling it is a feat', () => {
+    clearFeud(); clearLedger(); const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('sundown');
+    G.toTitle(); let ti = SD.UI.titleItems().findIndex(i => i.act === 'feud'); assert(ti >= 0); eq(SD.UI.titleItems()[ti].right, 'NOBODY GUNNING FOR YOU');
+    SD.UI.sel = ti; G.draw(); G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { confirm: true })); eq(SD.UI.screen, 'feud'); G.draw();
+    G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { back: true })); eq(SD.UI.screen, 'title');
+    // shot dead on a daily: he is born, though he will never ride a daily
+    G.start('daily'); eq(G.run.feud, null);
+    const R = G.run, o = R.spawnEnemy('outlaw', R.p.x + 50, R.p.y); o.spawnT = 0; R.p.hp = 1; R.p.inv = 0; R.hurtBy = o.id; R.hurtPlayer(5, o.x, o.y); R.hurtBy = 0;
+    G.finish(false); eq(G.lastResult.feud.k, 'born'); G.draw();
+    const F = SD.Feud.live(); assert(F);
+    G.toTitle(); eq(SD.UI.titleItems()[ti].right, SD.Feud.call(F) + ' WAITS FOR YOU'); SD.UI.sel = ti; G.draw();
+    SD.Feud.open(); G.draw(); G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { confirm: true })); assert(SD.Feud.live(), 'one press only asks'); G.draw();
+    G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { back: true }));
+    // the story night: he is in it, and settling it writes the feat
+    G.start('story', {}); eq(G.run.feud.name, F.name);
+    for (let i = 0; i < 60; i++) G.stepFrame(SD.DT, SD.blankInput(), null);
+    const P = G.run, h = P.spawnEnemy(F.kind, P.p.x + 120, P.p.y); h.spawnT = 0; SD.Feud.rise(P, h); G.draw();
+    P.damageEnemy(h, 1e7, null, 0); assert(SD.Ledger.has('feud') && !SD.Ledger.has('legend'));
+    G.finish(false); eq(G.lastResult.feud.k, 'settled'); G.draw(); eq(SD.Feud.live(), null);
+    G.toTitle(); eq(SD.UI.titleItems()[ti].right, '1 ON BOOT HILL'); SD.Feud.open(); G.draw();
+    clearFeud(); clearLedger(); G.toTitle();
   });
 
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));

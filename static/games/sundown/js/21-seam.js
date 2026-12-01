@@ -39,6 +39,7 @@ SD.Seam = {
   turn(R, e, to) {
     const frac = e.hp / e.maxHp, d = SD.ENEMIES[to];
     e.kind = to; e.d = d; e.r = d.r; e.maxHp = Math.round(e.maxHp / SD.ENEMIES[SD.SEAM_PAIRS[to]].hp * d.hp); e.hp = Math.max(1, e.maxHp * frac);
+    if (e.feud) { e.d = SD.Feud.def(to, e.feud); e.r = e.d.r; }   // a man with a grudge keeps it in either century
     e.face = null; e.shieldUp = false; e.shieldA = null; e.burst = 0; e.flash = 0.15; e.crossed = (e.crossed || 0) + 1;
     R.emit('seamCross', e);
   },

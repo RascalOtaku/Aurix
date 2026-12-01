@@ -15,6 +15,9 @@ SD.Run = function (opts) {
   R.keep = SD.isKeep && SD.isKeep(opts.keep) && SD.keepAllowed(R.mode) ? opts.keep : null;
   // a leg of the long trail: the waves it rides, the boons picked so far and what was carried in
   R.trail = R.mode === 'trail' && SD.Trail ? SD.Trail.norm(opts.trail || { leg: 0, boons: [] }, opts.players) : null;
+  // bad blood: the outlaw who last shot you dead, riding in to do it again (story and endless nights only)
+  R.feud = SD.Feud && SD.feudOk(R.mode) ? SD.Feud.norm(opts.feud) : null;
+  R.feudE = null; R.feudAt = -1; R.feudDown = false; R.killer = 0; R.hurtBy = 0;
   R.kmods = R.trail ? SD.Trail.mods(R.trail.boons) : SD.keepMods ? SD.keepMods(R.keep) : { hp: 0, dashCd: 1, dyn: 0, blast: 1, bounty: 1, focus0: 60, focusGain: 1, crit: 0, mag: 0 };
   R.blastDepth = 0; R.blastKills = 0;
   R.goal = R.trail ? R.trail.to : opts.goal || (C ? C.goal : 10);  // the wave whose clearing ends the night (endless never ends)
@@ -87,7 +90,7 @@ SD.Run.prototype = {
     if (this.mods.bounty !== 1) b = Math.round(b * this.mods.bounty);
     if (this.kmods.bounty !== 1) b = Math.round(b * this.kmods.bounty);
     if (e.seamKill) b *= 2;
-    return e.marked ? b * 4 : b;
+    return e.marked ? b * 4 : e.feud ? b * (3 + 2 * e.feud.rank) : b;
   },
   lastWave() { return this.mode === 'endless' ? Infinity : this.goal; },
   isLast() { return this.wave >= this.lastWave(); },
@@ -128,6 +131,12 @@ SD.Run.prototype = {
       let j = Math.floor(SD.rng() * R.queue.length);
       for (let n = 0; n < R.queue.length && SD.ENEMIES[R.queue[j]].static; n++) j = (j + 1) % R.queue.length;
       if (!SD.ENEMIES[R.queue[j]].static) R.markAt = j;
+    }
+    // bad blood: he rides in halfway through his wave (never a boss's), once a night
+    R.feudAt = -1;
+    if (R.feud && !R.feudE && R.wave >= SD.Feud.at(R.feud, R) && !d.boss && R.queue.length) {
+      const j = R.queue.length >> 1; R.queue.splice(j, 0, R.feud.kind); R.feudAt = j; R.waveTotal++;
+      if (R.markAt >= j) R.markAt++;
     }
     R.clock = d.hour * 60; R.spawnT = 1.5; R.bossPending = d.boss || null;
     if (d.rift && !R.world.rift.on) { R.setPhase('rift'); return; }
@@ -258,6 +267,7 @@ SD.Run.prototype = {
         W.pushOut(q); if (W.reachable(q.x, q.y)) sp = q;
       }
       const e = R.spawnEnemy(kind, sp.x, sp.y);
+      if (R.spawnedN === R.feudAt) SD.Feud.rise(R, e);
       if (R.spawnedN++ === R.markAt) R.markEnemy(e);
       R.spawnT = Math.max(0.35, 1.25 - R.wave * 0.07) * (SD.rng.range(0.7, 1.3));
     }
@@ -367,9 +377,10 @@ SD.Run.prototype = {
     R.emit('hurt', dmg, p);
     if (p.hp <= 0) {
       const wasF = R.anyFocus();
+      p.downBy = R.hurtBy || 0;               // who did it: bookkeeping that bad blood reads after the night
       p.hp = 0; p.down = true; p.reviveT = 0; p.focusing = false; p.fanQ = 0; p.dashT = 0;
       if (wasF && !R.anyFocus()) R.emit('focusOff');
-      if (R.players.every(q => q.down)) { R.dead = true; R.emit('playerDie', p); R.hitstop = 0.2; }
+      if (R.players.every(q => q.down)) { R.dead = true; R.killer = p.downBy; R.killerE = R.killer ? R.enemies.find(x => x.id === R.killer) || null : null; R.emit('playerDie', p); R.hitstop = 0.2; }
       else { R.emit('playerDown', p); R.hitstop = 0.12; }
     }
     return true;
@@ -398,8 +409,10 @@ SD.Run.prototype = {
     const R = this, W = R.world;
     for (const e of R.enemies) {
       if (e.dead) { e.deadT += dt; continue; }
+      R.hurtBy = e.id;
       const p = R.p = R.targetFor(e);
       e.flash -= dt; e.spawnT -= dt; e.warn -= dt;
+      if (e.feud) SD.Feud.tick(R, e, dt);
       const d = e.d, dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy), toP = Math.atan2(dy, dx);
       const los = d.fly || W.lineClear(e.x, e.y - 4, p.x, p.y - 4);
       let mvx = 0, mvy = 0, spd = d.speed * (R.mode === 'endless' ? Math.min(1.4, 1 + R.wave * 0.015) : 1);
@@ -420,26 +433,27 @@ SD.Run.prototype = {
       // contact damage
       if (d.ai !== 'rusher' && !d.fly && e.spawnT <= 0) for (const q of R.players) if (!q.down && SD.dist(e.x, e.y, q.x, q.y) < e.r + q.r + 2) R.hurtPlayer(6, e.x, e.y, q);
     }
-    R.p = R.lead();
+    R.p = R.lead(); R.hurtBy = 0;
     R.enemies = R.enemies.filter(e => !e.dead || e.deadT < 1.2);
   },
   enemyShoot(e, ang, o) {
     o = o || {};
     const R = this, d = e.d, sp = (o.speed || d.bspeed || 240) * (R.mode === 'endless' ? 1 + Math.min(0.3, R.wave * 0.01) : 1) * R.mods.bspeed;
     const lift = d.lift || 0;
-    R.bullets.push({ x: e.x + Math.cos(ang) * 10, y: e.y + Math.sin(ang) * 6, px: e.x, py: e.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: o.life || 2.4, owner: 'e',
+    R.bullets.push({ x: e.x + Math.cos(ang) * 10, y: e.y + Math.sin(ang) * 6, px: e.x, py: e.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: o.life || 2.4, owner: 'e', src: e.id,
       dmg: (o.dmg || d.dmg || 8) * R.waveScale(), col: o.col || (d.rift ? (d.ai === 'glitch' ? '#3ff0ff' : '#ff3ec8') : '#ffb070'), big: o.big || d.fly, lift: lift + 20, hit: [] });
   },
   damageEnemy(e, dmg, b, ang) {
     const R = this;
     if (e.dead || e.spawnT > 0.3) return;
     e.hp -= dmg; e.flash = 0.09;
+    if (e.feud) e.oilT = 0;
     const k = (b && b.knock) || 60;
-    if (!e.boss) { e.kx += Math.cos(ang) * k; e.ky += Math.sin(ang) * k; }
+    if (!e.boss && !e.d.iron) { e.kx += Math.cos(ang) * k; e.ky += Math.sin(ang) * k; }
     R.floaters.push({ x: e.x + SD.fx.range(-6, 6), y: e.y - 44 - (e.d.lift || 0), v: Math.round(dmg), t: 0.7, crit: b && b.crit });
     R.emit('hitEnemy', e, b);
     if (b && b.crit) { R.stats.crits++; R.p.focus = Math.min(100, R.p.focus + 2 + R.p.up.deadeye); }
-    if (e.hp <= 0) R.killEnemy(e, ang);
+    if (e.hp <= 0) { if (e.grit) SD.Feud.getUp(R, e); else R.killEnemy(e, ang); }
   },
   killEnemy(e, ang) {
     const R = this, p = R.p;
@@ -449,16 +463,17 @@ SD.Run.prototype = {
     R.kills++; R.waveKills++;
     R.combo++; R.comboT = 2.6; R.bestCombo = Math.max(R.bestCombo, R.combo);
     const mult = 1 + Math.min(4, Math.floor(R.combo / 5) * 0.5);
-    R.score += Math.round(e.d.score * mult * R.mods.score * (e.marked ? 3 : 1) * (e.seamKill ? 2 : 1));
+    R.score += Math.round(e.d.score * mult * R.mods.score * (e.marked ? 3 : 1) * (e.seamKill ? 2 : 1) * (e.feud ? 4 + e.feud.rank : 1));
     p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4) * R.kmods.focusGain);
     // bounty: coins that fly out and get pulled to you
     let v = R.bountyOf(e); const n = Math.min(8, Math.ceil(v / 4));
     for (let i = 0; i < n; i++) { const c = Math.ceil(v / (n - i)); v -= c; R.pickups.push({ kind: 'coin', v: c, x: e.x, y: e.y, vx: SD.rng.range(-70, 70), vy: SD.rng.range(-70, 70), t: 0, life: 14 }); } // sim rng: coins are money, so their scatter must replay
-    if (SD.rng() < (e.boss ? 1 : 0.07) && !R.mods.noHeal) R.pickups.push({ kind: 'health', v: e.boss ? 60 : 20, x: e.x, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
+    if (SD.rng() < (e.boss || e.feud ? 1 : 0.07) && !R.mods.noHeal) R.pickups.push({ kind: 'health', v: e.boss ? 60 : 20, x: e.x, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (SD.rng() < 0.05) R.pickups.push({ kind: 'dynamite', v: 1, x: e.x + 6, y: e.y, vx: 0, vy: 0, t: 0, life: 14 });
     if (e.d.fly) R.explode(e.x, e.y, e.boss ? 140 : 38, e.boss ? 0 : 18, 'e', true);
     else if (R.mods.keg && !e.boss) R.explode(e.x, e.y, 42, 30, 'keg', true);   // powder keg: they go up, and take their friends
     if (e.marked) R.emit('markedDown', e, R.bountyOf(e));
+    if (e.feud) { R.feudDown = true; R.hitstop = 0.3; R.slow = 1; R.emit('feudDown', e, R.bountyOf(e)); }
     if (e.boss) { if (e === R.boss2) R.boss2 = null; else { R.boss = R.boss2 && !R.boss2.dead ? R.boss2 : null; R.boss2 = null; } R.hitstop = 0.3; R.slow = 1.2; }   // two bosses: the bar moves to whoever is left
     else R.hitstop = Math.max(R.hitstop, 0.03);
     R.emit('kill', e, R.combo);
@@ -495,7 +510,7 @@ SD.Run.prototype = {
           // shooting your own dynamite in the air sets it off
           for (const bomb of R.bombs) if (!bomb.dead && bomb.owner === 'e' && SD.dist2(b.x, b.y, bomb.x, bomb.y) < 100) { bomb.fuse = 0; b.dead = true; }
         } else {
-          for (const q of R.players) if (!q.down && SD.dist2(b.x, b.y, q.x, q.y) < (q.r + 3) * (q.r + 3)) { if (R.hurtPlayer(b.dmg, b.x - b.vx, b.y - b.vy, q)) { b.dead = true; break; } }
+          for (const q of R.players) if (!q.down && SD.dist2(b.x, b.y, q.x, q.y) < (q.r + 3) * (q.r + 3)) { R.hurtBy = b.src || 0; const h = R.hurtPlayer(b.dmg, b.x - b.vx, b.y - b.vy, q); R.hurtBy = 0; if (h) { b.dead = true; break; } }
         }
         if (b.x < -20 || b.y < -20 || b.x > W.w + 20 || b.y > W.h + 20) b.dead = true;
       }
@@ -543,7 +558,7 @@ SD.Run.prototype = {
   throwBomb(x, y, ang, dist, owner, o) {
     o = o || {};
     const R = this, T = o.time || 0.75;
-    R.bombs.push({ x, y, z: 14, vx: Math.cos(ang) * dist / T, vy: Math.sin(ang) * dist / T, vz: 150, fuse: o.fuse || SD.DYNAMITE.fuse, owner, t: 0, spin: 0,
+    R.bombs.push({ x, y, z: 14, vx: Math.cos(ang) * dist / T, vy: Math.sin(ang) * dist / T, vz: 150, fuse: o.fuse || SD.DYNAMITE.fuse, owner, src: owner === 'e' ? R.hurtBy : 0, t: 0, spin: 0,
       dmg: o.dmg || (owner === 'p' ? SD.DYNAMITE.dmg : 32), radius: o.radius || (owner === 'p' ? SD.DYNAMITE.radius * R.kmods.blast : 62), pi: o.pi || 0 });
     R.emit('throw', owner);
   },
@@ -557,7 +572,7 @@ SD.Run.prototype = {
       const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
       const h = R.world.hitProp(b.x, b.y, nx, ny);
       if (h && b.z < 18) { b.vx *= -0.4; b.vy *= -0.4; } else { b.x = nx; b.y = ny; }
-      if (b.fuse <= 0) { b.dead = true; if (b.owner === 'p') R.p = R.players[b.pi] || R.p; R.explode(b.x, b.y, b.radius, b.dmg, b.owner); R.p = R.lead(); }
+      if (b.fuse <= 0) { b.dead = true; if (b.owner === 'p') R.p = R.players[b.pi] || R.p; R.hurtBy = b.src || 0; R.explode(b.x, b.y, b.radius, b.dmg, b.owner); R.hurtBy = 0; R.p = R.lead(); }
     }
     R.bombs = R.bombs.filter(b => !b.dead);
   },
