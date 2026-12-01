@@ -13,9 +13,11 @@ SD.Run = function (opts) {
   R.mods = SD.mutMods(R.mut);
   // a keepsake from the ledger rides story and endless nights only; R.kmods is neutral without one
   R.keep = SD.isKeep && SD.isKeep(opts.keep) && SD.keepAllowed(R.mode) ? opts.keep : null;
-  R.kmods = SD.keepMods ? SD.keepMods(R.keep) : { hp: 0, dashCd: 1, dyn: 0, blast: 1, bounty: 1, focus0: 60, focusGain: 1, crit: 0, mag: 0 };
+  // a leg of the long trail: the waves it rides, the boons picked so far and what was carried in
+  R.trail = R.mode === 'trail' && SD.Trail ? SD.Trail.norm(opts.trail || { leg: 0, boons: [] }, opts.players) : null;
+  R.kmods = R.trail ? SD.Trail.mods(R.trail.boons) : SD.keepMods ? SD.keepMods(R.keep) : { hp: 0, dashCd: 1, dyn: 0, blast: 1, bounty: 1, focus0: 60, focusGain: 1, crit: 0, mag: 0 };
   R.blastDepth = 0; R.blastKills = 0;
-  R.goal = opts.goal || (C ? C.goal : 10);  // the wave whose clearing ends the night (endless never ends)
+  R.goal = R.trail ? R.trail.to : opts.goal || (C ? C.goal : 10);  // the wave whose clearing ends the night (endless never ends)
   R.np = opts.players === 2 ? 2 : 1;        // the posse: one or two gunslingers on one screen
   R.seed = opts.seed >>> 0 || 1864;
   SD.rng = SD.makeRng(R.seed);
@@ -34,8 +36,15 @@ SD.Run = function (opts) {
   R.players = [];
   for (let i = 0; i < R.np; i++) R.players.push(R.makePlayer(i));
   R.p = R.players[0];                       // the active player: whoever is acting, or being shot at, right now
+  if (R.trail) SD.Trail.apply(R);           // guns, upgrades, purse, health and dynamite carried from the last leg
   for (const q of R.players) for (const k of SD.WEAPON_ORDER) q.ammo[k] = R.magSize(k);
-  R.nextWave();
+  if (R.trail && R.trail.from > 1 && !R.mods.noShop) {
+    // a leg after the first starts at the saloon, the stop you would have made between those waves
+    R.wave = R.trail.from - 1; R.waveDef = R.map.waves[R.wave - 1]; R.clock = R.waveDef.hour * 60 + 55; R.phase = 'shop';
+  } else {
+    if (R.trail) R.wave = R.trail.from - 1;
+    R.nextWave();
+  }
   // every run records itself: canonical inputs per step plus what was bought at the saloon
   R.rec = opts.record !== false && SD.Replay ? SD.Replay.recorder(R, opts) : null;
 };

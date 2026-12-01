@@ -4,7 +4,7 @@
 
 SD.UI = {
   screen: 'title', sel: 0, hits: [], prevDown: false, shopSel: 0, shopMsg: null, quip: 0, endSel: 0, pauseSel: 0, big: {},
-  repSel: 0, repAct: 0, msg: null, boardSel: 0, custSel: 0, ledCol: 0, ledSel: [0, 0],
+  repSel: 0, repAct: 0, msg: null, boardSel: 0, custSel: 0, ledCol: 0, ledSel: [0, 0], campSel: 0, campNote: null,
 
   /* ------------------------------------------------------------------ shared */
   openTitle() { this.screen = 'title'; this.sel = 2; }, // rows 0 and 1 pick the map and the posse; Enter on arrival still starts the story
@@ -51,6 +51,7 @@ SD.UI = {
     else if (st === 'pause') this.updatePause(G, inp);
     else if (st === 'shop') this.updateShop(G, inp);
     else if (st === 'over' || st === 'victory') this.updateEnd(G, inp);
+    else if (st === 'camp') this.updateCamp(G, inp);
   },
   bigText(str, x, y, color, mult, align) { // scale-2 font drawn again at 2x (or more) through a cached canvas
     const key = str + '|' + color + '|' + mult; let c = this.big[key];
@@ -99,6 +100,7 @@ SD.UI = {
       { label: 'STORY: SURVIVE TO DAWN', act: 'story', right: best(bk('story')) ? 'BEST ' + best(bk('story')) : '' },
       { label: 'ENDLESS NIGHT', act: 'endless', right: best(bk('endless')) ? 'BEST ' + best(bk('endless')) : '' },
       { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
+      (T => ({ label: 'THE LONG TRAIL', act: 'trail', right: T ? 'LEG ' + (T.leg + 1) + '/' + SD.Trail.LEGS + (T.np === 2 ? ' POSSE' : '') : best(SD.Trail.bestKey(n)) ? 'BEST ' + best(SD.Trail.bestKey(n)) : 'FIVE LEGS, THREE TOWNS', rightColor: T ? 'c' : 'd' }))(SD.Trail.live()),
       { label: 'BOUNTY BOARD', act: 'board', right: SD.Bounty.total() + '/' + SD.Bounty.max(), rightColor: 'y', star: true },
       { label: 'CUSTOM NIGHT', act: 'custom', disabled: !SD.Bounty.customOpen(),
         right: SD.Bounty.customOpen() ? (SD.Game.custom.mut.length ? SD.Game.custom.mut.length + (SD.Game.custom.mut.length > 1 ? ' RULES' : ' RULE') : 'SET THE RULES') : 'NEEDS ' + SD.Bounty.CUSTOM_NEED + ' STARS', rightColor: SD.Bounty.customOpen() ? 'c' : 'd' },
@@ -136,6 +138,7 @@ SD.UI = {
       if (a === 'ledger') { this.openLedger(); return; }
       if (a === 'custom') { if (items[go].disabled) { SD.audio.play('deny'); this.toast('EARN ' + SD.Bounty.CUSTOM_NEED + ' STARS ON THE BOUNTY BOARD TO OPEN THIS', 'o'); } else this.openCustom(); return; }
       if (a === 'map') { this.pickMap(G, 1); return; }
+      if (a === 'trail') { if (SD.Trail.live()) G.toCamp(); else G.newTrail(); return; }
       if (a === 'players') { G.setPlayers(3 - G.players); return; }
       G.start(a, {});
     }
@@ -176,7 +179,8 @@ SD.UI = {
     } else {
       const tip = G.players === 2 && this.sel <= 1 ? 'P1: KEYBOARD AND MOUSE (OR THE FIRST PAD)   P2: A CONTROLLER' : act === 'board' ? 'TWELVE WANTED POSTERS, EACH A NIGHT WITH ITS OWN RULES. EARN STARS, OPEN MORE.'
         : act === 'custom' ? 'PICK ANY OF THE ELEVEN RULES AND RIDE THE STORY OR THE ENDLESS NIGHT UNDER THEM'
-        : act === 'ledger' ? 'EVERY FEAT YOU PULL OFF IS WRITTEN DOWN. SOME EARN A KEEPSAKE TO CARRY.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
+        : act === 'ledger' ? 'EVERY FEAT YOU PULL OFF IS WRITTEN DOWN. SOME EARN A KEEPSAKE TO CARRY.'
+        : act === 'trail' ? 'ONE NIGHT ACROSS ALL THREE TOWNS. PICK YOUR FORKS, CARRY YOUR GUNS, STACK YOUR BOONS.' : SD.TIPS[Math.floor(t / 6) % SD.TIPS.length];
       R.text(tip, SD.W / 2, ty, { align: 'center', color: G.players === 2 && this.sel <= 1 ? 'c' : 'd' });
     }
     const how = SD.input.mode === 'pad' ? 'A: SELECT   D-PAD: MOVE' : SD.input.mode === 'touch' ? 'TAP TO CHOOSE' : 'ENTER / CLICK: SELECT   ARROWS: MOVE';
@@ -544,12 +548,158 @@ SD.UI = {
     R.text('ENTER: TOGGLE   LEFT/RIGHT: STORY OR ENDLESS   ESC: BACK', SD.W / 2, SD.H - 18, { align: 'center', color: 'd' });
   },
 
+  /* ------------------------------------------------------------------ the long trail's camp */
+  openCamp(G, res) {
+    this.prevDown = SD.input.mouse.down; this.campSel = 0;
+    const T = SD.Trail.live(); if (!T) return;
+    const open = SD.Trail.open(T); this.campSel = T.offer ? 0 : open[Math.floor(open.length / 2)];
+    this.campNote = null;
+    if (res && res.trail && !res.trail.done) {
+      const k = res.trail.kind, line = k === 'doc' ? 'THE DOC PATCHED YOU UP: FULL HEALTH, AND FIFTEEN MORE.' : k === 'bank' ? 'THE BANK PAID OUT A HUNDRED AND FIFTY DOLLARS.' : k === 'boon' ? 'PICK ONE BOON TO CARRY.' : '';
+      this.campNote = { text: 'LEG ' + (res.trail.leg + 1) + ' RIDDEN FOR ' + res.score + '. ' + line, color: 'g' };
+    }
+  },
+  campRows(T) { return T.offer ? [0, 1, 2] : SD.Trail.open(T).concat([3]); },   // forks you can ride, then GIVE UP
+  updateCamp(G, inp) {
+    const T = SD.Trail.live(); if (!T) { G.toTitle(); return; }
+    if (inp.back) { SD.audio.play('select'); G.toTitle(); return; }   // the trail waits for you
+    const rows = this.campRows(T); let i = Math.max(0, rows.indexOf(this.campSel));
+    if (inp.up || inp.left) { i = (i - 1 + rows.length) % rows.length; SD.audio.play('blip', 0.5); }
+    if (inp.down || inp.right) { i = (i + 1) % rows.length; SD.audio.play('blip', 0.5); }
+    this.campSel = rows[i];
+    const pt = this.pointer(inp);
+    if (pt.hover >= 0) { const h = this.hits[pt.hover].i; if (rows.indexOf(h) >= 0) this.campSel = h; }
+    let go = -1;
+    if (pt.click) { if (pt.hit >= 0 && rows.indexOf(this.hits[pt.hit].i) >= 0) go = this.campSel = this.hits[pt.hit].i; }
+    else if (inp.confirm) go = this.campSel;
+    if (go < 0) return;
+    SD.audio.unlock(); SD.audio.play('select');
+    if (T.offer) {
+      const id = T.offer[go]; SD.Trail.choose(T, id); this.toast('YOU CARRY ' + SD.BOONS[id].name, 'c'); this.campNote = null;
+      const open = SD.Trail.open(T); this.campSel = open[Math.floor(open.length / 2)];
+      return;
+    }
+    if (go === 3) { SD.Trail.clear(); G.toTitle(); this.toast('THE TRAIL IS LEFT BEHIND', 'o'); return; }
+    G.start('trail', { fork: go });
+  },
+  TOWN: { sundown: 'SUNDOWN', rainwire: 'RAINWIRE', seam: 'THE SEAM' },
+  eraCol(map) { const e = SD.map(map).era; return e === '2089' ? '#3ff0ff' : e === 'seam' ? '#ff3ec8' : '#ff9a3c'; },
+  // the map of the whole night: five legs across, three forks down, lines where you can ride on
+  drawRoute(T, y0, live) {
+    const R = SD.R, g = R.g, legs = SD.Trail.route(T.seed), nw = 100, nh = 20, cx = i => 30 + i * 122, cy = j => y0 + 18 + j * 26;
+    R.panel(18, y0 - 6, SD.W - 36, 102, { corner: '#ffd166', alpha: 0.85 });
+    const open = live ? SD.Trail.open(T) : [];
+    // lines first, under the nodes
+    for (let i = 0; i < legs.length - 1; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
+      if (!SD.Trail.reach(j, k)) continue;
+      const ridden = T.picks[i] === j && T.picks[i + 1] === k, next = i === T.leg - 1 && T.picks[i] === j && open.indexOf(k) >= 0;
+      g.globalAlpha = ridden ? 0.95 : next ? 0.7 : 0.25; g.strokeStyle = ridden ? '#ffd166' : next ? '#7dff8a' : '#a08060'; g.lineWidth = ridden ? 2 : 1;
+      g.beginPath(); g.moveTo(cx(i) + nw, cy(j) + nh / 2); g.lineTo(cx(i + 1), cy(k) + nh / 2); g.stroke(); g.globalAlpha = 1;
+    }
+    legs.forEach((forks, i) => {
+      const L = SD.TRAIL_LEGS[i], here = i === T.leg && !T.done;
+      R.text((i + 1) + '. ' + L.name, cx(i) + nw / 2, y0, { align: 'center', color: here ? 'y' : i < T.leg ? 'd' : 'w' });
+      forks.forEach((F, j) => {
+        const x = cx(i), y = cy(j), picked = T.picks[i] === j, can = here && live && open.indexOf(j) >= 0, on = can && this.campSel === j, past = i < T.leg || T.done;
+        const dim = (past && !picked) || (here && live && !can);
+        R.panel(x, y, nw, nh, { alpha: dim ? 0.35 : 0.9, edge: on ? '#ffd166' : picked ? '#ffd166' : can ? '#7dff8a' : '#5a4030', corner: on ? '#ffd166' : null });
+        if (on) R.rect(x + 1, y + 1, nw - 2, nh - 2, '#ffd166', 0.16);
+        R.rect(x + 2, y + 2, 3, nh - 4, this.eraCol(F.map), dim ? 0.4 : 1);
+        R.text(this.TOWN[F.map] || F.map.toUpperCase(), x + 8, y + 6, { color: dim ? 'd' : on ? 'y' : 'w' });
+        for (let k = 0; k < F.mut.length; k++) R.rect(x + nw - 22 - k * 5, y + 8, 3, 4, '#ff9a3c', dim ? 0.4 : 1);
+        const K = SD.TRAIL_KINDS[F.kind]; R.text(K.tag, x + nw - 8, y + 6, { align: 'center', color: dim ? 'd' : K.color });
+        if (can) this.hitbox(x, y, nw, nh, j);
+      });
+    });
+  },
+  // what you carry, in one line: health, dynamite, purse, guns, boons
+  carryLine(T) {
+    const short = { revolver: 'REVOLVER', coach: 'COACH GUN', winchester: 'RIFLE', arc: 'ARC', rail: 'RAIL' }, C = T.carry, guns = C ? C.weapons.map(k => short[k] || k.toUpperCase()) : ['REVOLVER'];
+    const hp = C ? C.players.map((c, i) => (T.np > 1 ? 'P' + (i + 1) + ' ' : 'HP ') + c.hp + '/' + c.maxHp + ' TNT ' + c.dyn).join('  ') : (T.np > 1 ? 'P1 100/100 TNT 2  P2 100/100 TNT 2' : 'HP 100/100 TNT 2');
+    return hp + '   ' + SD.fmtMoney(C ? C.money : 30) + '   ' + guns.join(' ');
+  },
+  drawCamp(G) {
+    const R = SD.R, T = SD.Trail.live(); this.hits = [];
+    this.shade(0.66); R.rect(0, 0, SD.W, 26, '#000', 0.7); R.rect(0, SD.H - 26, SD.W, 26, '#000', 0.7);
+    if (!T) return;
+    this.bigText('THE LONG TRAIL', SD.W / 2, 4, 'o', 1, 'center');
+    R.text('TRAIL SCORE ' + T.score + (T.np > 1 ? '  //  POSSE OF TWO' : ''), SD.W - 8, 8, { align: 'right', color: 'w' });
+    R.text(T.boons.length ? 'BOONS: ' + T.boons.map(id => SD.BOONS[id].name).join(', ') : 'NO BOONS YET', 8, 8, { color: T.boons.length ? 'c' : 'd' });
+    if (T.offer) {
+      R.text(this.campNote ? this.campNote.text : 'MAKE CAMP. PICK ONE BOON TO CARRY FOR THE REST OF THE TRAIL.', SD.W / 2, 34, { align: 'center', color: 'g' });
+      const bw = 184, gap = 14, x0 = SD.W / 2 - (3 * bw + 2 * gap) / 2, y = 52;
+      T.offer.forEach((id, k) => {
+        const B = SD.BOONS[id], x = x0 + k * (bw + gap), on = this.campSel === k, have = T.boons.filter(b => b === id).length;
+        R.panel(x, y, bw, 104, { corner: on ? '#ffd166' : '#3ff0ff', edge: on ? '#ffd166' : '#7a5530' });
+        if (on) R.rect(x + 1, y + 1, bw - 2, 102, '#ffd166', 0.1);
+        R.text(B.name, x + bw / 2, y + 10, { align: 'center', color: on ? 'y' : 'c', scale: 1 });
+        SD.wrap(B.line, 28).forEach((l, n) => R.text(l, x + bw / 2, y + 32 + n * 12, { align: 'center', color: 'w' }));
+        if (have) R.text('YOU HAVE ' + have, x + bw / 2, y + 88, { align: 'center', color: 'd' });
+        this.hitbox(x, y, bw, 104, k);
+      });
+      this.drawRoute(T, 186, false);
+      R.text(this.carryLine(T), SD.W / 2, 296, { align: 'center', color: 'w' });
+      // news (a keepsake, a boon taken) shows where the keys line is, so it never sits on the carry line
+      if (this.msg) this.drawToast(G, SD.H - 14); else R.text('LEFT/RIGHT PICK  //  ENTER TAKE IT  //  ESC TITLE (THE TRAIL WAITS)', SD.W / 2, SD.H - 18, { align: 'center', color: 'd' });
+      return;
+    }
+    const L = SD.TRAIL_LEGS[T.leg];
+    R.text(this.campNote ? this.campNote.text : 'LEG ' + (T.leg + 1) + ' OF ' + SD.Trail.LEGS + ': ' + L.name + '. PICK THE FORK YOU RIDE.', SD.W / 2, 34, { align: 'center', color: this.campNote ? 'g' : 'w' });
+    this.drawRoute(T, 56, true);
+    // the fork picked: where it goes, what it asks, what it pays
+    const j = this.campSel, X = 18, Y = 162, Wd = SD.W - 36;
+    R.panel(X, Y, Wd, 118, { alpha: 0.85, edge: j === 3 ? '#ff4d4d' : '#7a5530' });
+    if (j === 3) {
+      R.text('GIVE UP THIS TRAIL', X + 12, Y + 10, { color: 'r' });
+      R.text('THE TRAIL ENDS HERE, AND NOTHING IS WRITTEN DOWN FOR IT. A NEW ONE STARTS FROM 6 PM WITH A NEW MAP OF THE NIGHT.', X + 12, Y + 26, { color: 'd' });
+    } else {
+      const F = SD.Trail.fork(T, j), M = SD.map(F.map), Wv = M.waves.slice(L.from - 1, L.to), K = SD.TRAIL_KINDS[F.kind];
+      R.text(M.name + ', ' + M.year, X + 12, Y + 10, { color: M.era === '2089' ? 'c' : M.era === 'seam' ? 'm' : 'o', scale: 2 });
+      R.text('SCORE X' + SD.mutScore(F.mut).toFixed(2), X + Wd - 12, Y + 10, { align: 'right', color: F.mut.length ? 'y' : 'd' });
+      const boss = Wv.filter(w => w.boss).map(w => SD.ENEMIES[w.boss].title + (w.boss2 ? ' AND ' + SD.ENEMIES[w.boss2].title : '')).join(', ');
+      const rift = Wv.some(w => w.rift) || (F.mut.indexOf('bloodmoon') >= 0 && L.to >= 3);
+      R.text('WAVES ' + L.from + ' AND ' + L.to + '  //  ' + SD.fmtClock(Wv[0].hour * 60) + ' TO ' + SD.fmtClock(Wv[Wv.length - 1].hour * 60 + 59) + (rift ? '  //  THE RIFT IS OPEN' : ''), X + 12, Y + 32, { color: 'w' });
+      if (boss) R.text('WAITING AT THE END: ' + boss, X + 12, Y + 44, { color: 'r' });
+      const lines = F.mut.length ? [].concat(...F.mut.map(id => SD.wrap(SD.MUTATORS[id].name + ': ' + SD.MUTATORS[id].line, 94))) : ['NO RULES. JUST THE NIGHT.'];
+      lines.slice(0, 4).forEach((l, n) => R.text(l, X + 12, Y + 58 + n * 11, { color: F.mut.length ? 'o' : 'd' }));
+      R.text('AT THE END: ' + K.name + '. ' + K.line, X + 12, Y + 104, { color: K.color });
+    }
+    R.text(this.carryLine(T), SD.W / 2, 290, { align: 'center', color: 'w' });
+    // give up: a button under the map, and the last row for the keys
+    const gx = SD.W / 2 - 70, gy = 304, on = j === 3;
+    R.panel(gx, gy, 140, 18, { edge: on ? '#ff4d4d' : '#5a4030', alpha: 0.85 }); R.text('GIVE UP THIS TRAIL', gx + 70, gy + 5, { align: 'center', color: on ? 'r' : 'd' }); this.hitbox(gx, gy, 140, 18, 3);
+    if (this.msg) this.drawToast(G, SD.H - 14); else R.text('ARROWS PICK A FORK  //  ENTER RIDE IT  //  ESC TITLE (THE TRAIL WAITS)', SD.W / 2, SD.H - 18, { align: 'center', color: 'd' });
+  },
+  // the end of a trail, ridden to dawn or not
+  drawTrailEnd(G, r) {
+    const R = SD.R, t = r.trail || {};
+    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text('THE LONG TRAIL, RIDDEN TO THE END' + (r.players === 2 ? ' BY A POSSE OF TWO' : ''), SD.W / 2, 96, { align: 'center', color: 'w' }); }
+    else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('ON LEG ' + ((t.leg | 0) + 1) + ' OF ' + SD.Trail.LEGS + ', AT ' + SD.fmtClock(r.clock) + ', IN ' + SD.map(r.map).name, SD.W / 2, 96, { align: 'center', color: 'w' }); }
+    R.panel(SD.W / 2 - 160, 116, 320, 132, { corner: r.won ? '#ffd166' : '#ff4d4d' });
+    const boons = r.boons || [], names = boons.map(id => SD.BOONS[id].name);
+    const st = [['TRAIL SCORE', r.score + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? 'y' : 'w'], ['BEST', r.best, 'd'],
+      ['LEGS', (r.legs || []).join(' + '), 'w'], ['TOWNS RIDDEN', (t.towns || 1) + ' OF 3', t.towns >= 3 ? 'g' : 'w'], ['OUTLAWS DOWN', r.kills, 'w'],
+      ['BOONS', names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '') : 'NONE', 'c'], ['LAST LEG', SD.map(r.map).name + (r.mut.length ? ' +' + r.mut.length + (r.mut.length > 1 ? ' RULES' : ' RULE') : ''), 'd']];
+    st.forEach((s, i) => { const y = 126 + i * 16; R.text(s[0], SD.W / 2 - 144, y, { color: 'd' }); R.text(String(s[1]), SD.W / 2 + 144, y, { align: 'right', color: s[2] }); });
+    const got = (r.ledger && r.ledger.got) || [];
+    if (got.length) { const nm = got.map(id => SD.feat(id).name); R.text('IN THE LEDGER: ' + nm.slice(0, 2).join(', ') + (nm.length > 2 ? ' AND ' + (nm.length - 2) + ' MORE' : ''), SD.W / 2, 254, { align: 'center', color: 'c' }); }
+    const opts = this.endItems(G), bw = 124, gap = 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
+    opts.forEach((o, i) => {
+      const x = x0 + i * (bw + gap), y = 268, on = i === this.endSel;
+      R.panel(x, y, bw, 22, { edge: on ? '#ffd166' : '#7a5530' });
+      R.text(o.label, x + bw / 2, y + 7, { align: 'center', color: o.disabled ? 'd' : on ? 'y' : 'w' });
+      this.hitbox(x, y, bw, 22, i);
+    });
+    this.drawToast(G, 300);
+  },
+
   /* ------------------------------------------------------------------ pause */
   pauseItems() {
     const v = SD.audio.vol, pct = x => Math.round(x * 100) + '%';
     return [{ label: 'RESUME', act: 'resume' }, { label: 'MUSIC', act: 'music', right: '< ' + pct(v.music) + ' >' }, { label: 'SOUND', act: 'sfx', right: '< ' + pct(v.sfx) + ' >' },
-      { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' },
-      { label: 'RESTART RUN', act: 'restart' }, { label: 'QUIT TO TITLE', act: 'quit' }];
+      { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' }].concat(SD.Game.mode === 'trail'
+      ? [{ label: 'GIVE UP THE TRAIL', act: 'giveup' }]   // no restarting a leg: the trail is ridden once
+      : [{ label: 'RESTART RUN', act: 'restart' }, { label: 'QUIT TO TITLE', act: 'quit' }]);
   },
   updatePause(G, inp) {
     const items = this.pauseItems();
@@ -567,6 +717,7 @@ SD.UI = {
     else if (a === 'ghost') SD.Ghost.set(!SD.Ghost.on());   // off hides it now; on brings it back if this night has one
     else if (a === 'restart') G.start(G.mode);
     else if (a === 'quit') G.toTitle();
+    else if (a === 'giveup') G.finish(false);
   },
   drawPause() {
     const R = SD.R; this.hits = [];
@@ -671,7 +822,7 @@ SD.UI = {
   /* ------------------------------------------------------------------ end screens */
   endItems(G) {
     const has = !!G.lastReplay;
-    return [{ label: 'RIDE AGAIN', act: 'again' }, { label: 'WATCH IT BACK', act: 'watch', disabled: !has }, { label: 'SAVE REPLAY', act: 'save', disabled: !has },
+    return [{ label: G.mode === 'trail' ? 'NEW TRAIL' : 'RIDE AGAIN', act: 'again' }, { label: 'WATCH IT BACK', act: 'watch', disabled: !has }, { label: 'SAVE REPLAY', act: 'save', disabled: !has },
       G.mode === 'contract' ? { label: 'BOUNTY BOARD', act: 'board' } : { label: 'TITLE', act: 'title' }];
   },
   updateEnd(G, inp) {
@@ -682,7 +833,7 @@ SD.UI = {
     if (go < 0) return;
     const it = items[go]; if (it.disabled) { SD.audio.play('deny'); return; }
     SD.audio.play('select');
-    if (it.act === 'again') G.start(G.mode);
+    if (it.act === 'again') { if (G.mode === 'trail') G.newTrail(); else G.start(G.mode); }
     else if (it.act === 'watch') G.watch(G.lastReplay, { from: 'end' });
     else if (it.act === 'save') this.toast(SD.Replay.download(G.lastReplay) ? 'SAVED ' + SD.Replay.fileName(G.lastReplay).toUpperCase() : 'SAVING FILES DOES NOT WORK HERE', 'g');
     else if (it.act === 'board') { const id = G.run && G.run.contract; G.toTitle(); this.openBoard(id); }
@@ -694,6 +845,7 @@ SD.UI = {
     this.shade(r.won ? 0.4 : 0.62);
     if (r.won) { R.rect(0, 0, SD.W, SD.H, '#ffb35a', 0.12); }
     const C = r.contract && SD.contract(r.contract);
+    if (r.mode === 'trail') return this.drawTrailEnd(G, r);
     if (r.won && C && r.goal < 10) { this.bigText('BOUNTY PAID', SD.W / 2, 34, 'y', 3, 'center'); R.text(C.name + ': ' + SD.fmtMoney(C.reward) + ' REWARD', SD.W / 2, 96, { align: 'center', color: 'w' }); }
     else if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text(r.mode === 'endless' ? 'THE NIGHT FINALLY ENDS' : (r.players === 2 ? 'THE POSSE HELD ' : 'YOU HELD ') + SD.map(r.map).name + ' UNTIL SUNRISE', SD.W / 2, 96, { align: 'center', color: 'w' }); }
     else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('AT ' + SD.fmtClock(r.clock) + ', WAVE ' + r.wave + (r.mode === 'daily' ? '  //  DAILY RIDE' : C ? '  //  THE POSTER STAYS UP' : ''), SD.W / 2, 96, { align: 'center', color: 'w' }); }
@@ -751,7 +903,7 @@ SD.UI = {
     const clk = SD.fmtClock(Run.clock);
     R.text(clk, SD.W / 2, 6, { align: 'center', scale: 2, color: Run.map.color(Run) });
     const left = Run.queue.length + Run.enemies.filter(e => !e.dead).length + (Run.bossPending ? 1 : 0);
-    const wl = Run.mode === 'endless' ? 'WAVE ' + Run.wave : 'WAVE ' + Run.wave + '/' + Run.goal;
+    const wl = (Run.trail ? 'LEG ' + (Run.trail.leg + 1) + '/' + SD.Trail.LEGS + '  //  ' : '') + (Run.mode === 'endless' ? 'WAVE ' + Run.wave : 'WAVE ' + Run.wave + '/' + Run.goal);
     R.text(wl + (Run.phase === 'wave' ? '  //  ' + left + ' LEFT' : ''), SD.W / 2, 27, { align: 'center', color: 'd' });
     if (Run.mut.length && !(Run.boss && !Run.boss.dead)) R.text(Run.mut.map(id => SD.MUTATORS[id].name).join(' + '), SD.W / 2, 39, { align: 'center', color: 'o', alpha: 0.8 });
     // money, score, combo

@@ -35,18 +35,35 @@ SD.Game = {
     const day = this.daily && mode === 'daily' ? this.daily.key : 0, C = mode === 'contract' ? SD.contract(o.contract) : null;
     const mut = mode === 'daily' ? SD.dailyMut(day) : C ? C.mut : (o.mut || []);
     const keep = SD.Ledger && SD.keepAllowed(mode) ? SD.Ledger.worn() : null;   // the keepsake you wear, on a story or endless night
+    if (mode === 'trail') {   // the next leg of the long trail, down the fork o.fork
+      const T = SD.Trail.live(); if (!T || T.offer || SD.Trail.open(T).indexOf(o.fork) < 0) { this.toTitle(); return; }
+      this.run = new SD.Run(SD.Trail.runOpts(T, o.fork));
+    } else
     this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut, keep });
     this.replay = null;
-    SD.input.coop = this.players === 2;
+    SD.input.coop = this.run.np === 2;
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
     SD.bus.emit('phase', this.run.phase, this.run);
     // the ghost of your best night under the same key, raced step for step (made after the live run, which it never disturbs)
-    this.ghost = SD.Ghost && SD.Ghost.on() ? SD.Ghost.make(this.run, this.scoreKey(this.run)) : null;
-    const p = this.run.p; this.cx = p.x + (this.players > 1 ? 13 : 0); this.cy = p.y;
+    this.ghost = SD.Ghost && SD.Ghost.on() && mode !== 'trail' ? SD.Ghost.make(this.run, this.scoreKey(this.run)) : null;
+    const p = this.run.p; this.cx = p.x + (this.run.np > 1 ? 13 : 0); this.cy = p.y;
     this.hurtV = 0; this.whiteout = 0; this.lastResult = null;
     this.state = 'play';
     SD.UI.onStart && SD.UI.onStart(this);
+    // a trail leg after the first opens at the saloon
+    if (this.run.phase === 'shop') { this.state = 'shop'; SD.UI.openShop(this); SD.audio.music('saloon'); }
+  },
+  // the long trail: a fresh one from the title (or the end screen), then its camp, where the first fork is picked
+  newTrail() { SD.Trail.begin(this.players); this.toCamp(); },
+  toCamp() {
+    const T = SD.Trail.live(); if (!T) return this.toTitle();
+    this.ghost = null; this.replay = null; this.banner = null; this.pending = null; this.later = [];
+    this.quiet = true; this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); this.quiet = false;   // a backdrop; never stepped
+    const M = this.run.map.title; this.cx = M.x; this.cy = M.y; SD.input.coop = false;
+    this.state = 'camp';
+    SD.UI.openCamp && SD.UI.openCamp(this);
+    if (SD.audio.ctx) SD.audio.music('title');
   },
   toTitle() {
     this.ghost = null;
@@ -71,6 +88,7 @@ SD.Game = {
     return (R.mode !== 'daily' && R.mut.length ? k + '.mut.' + R.mut.join('+') : k) + (R.keep ? '.keep.' + R.keep : '');
   },
   finish(won) {
+    if (this.run.mode === 'trail') return this.finishLeg(won);
     const R = this.run, key = this.scoreKey(R);
     const prev = SD.store.get(key, 0);
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
@@ -86,6 +104,29 @@ SD.Game = {
     if (rep) { SD.Replay.save('last', rep); if (res.newBest) SD.Replay.save('best.' + key, rep, 'BEST'); }
     res.replay = !!rep;
     this.lastResult = res;
+    this.state = won ? 'victory' : 'over';
+    SD.UI.openEnd && SD.UI.openEnd(this, res);
+    SD.audio.music(won ? 'title' : null);
+  },
+
+  // a leg of the long trail ended: on to camp, or, when it was the last or it was lost, the trail's end screen
+  finishLeg(won) {
+    const R = this.run, T = SD.Trail.live() || SD.Trail.cur();
+    const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
+      acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, mode: 'trail', clock: R.clock, map: R.mapId, players: R.np, mut: R.mut.slice(), goal: R.goal };
+    res.trail = T ? SD.Trail.after(T, R, won, this.opts.fork | 0) : { done: true, dead: !won, total: R.score, towns: 1, leg: 0 };
+    res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
+    const rep = SD.Replay.close(R, res); this.lastReplay = rep;
+    if (rep) SD.Replay.save('last', rep);
+    res.replay = !!rep;
+    SD.store.set('runs', SD.store.get('runs', 0) + 1);
+    this.lastResult = res;
+    if (!res.trail.done) { this.state = 'camp'; SD.UI.openCamp(this, res); SD.audio.music('title'); return; }
+    // the trail is over: its total is the score that counts
+    const key = SD.Trail.bestKey(R.np), prev = SD.store.get(key, 0);
+    res.score = res.trail.total; res.best = Math.max(prev, res.score); res.newBest = res.score > prev;
+    if (res.newBest) SD.store.set(key, res.score);
+    res.legs = T ? T.scores.slice() : [R.score]; res.boons = T ? T.boons.slice() : []; res.kills = T ? T.kills : R.kills;
     this.state = won ? 'victory' : 'over';
     SD.UI.openEnd && SD.UI.openEnd(this, res);
     SD.audio.music(won ? 'title' : null);
@@ -222,14 +263,14 @@ SD.Game = {
       if (R !== G.run) return;
       const d = R.waveDef;
       if (ph === 'intro') {
-        const last = R.isLast();
+        const last = R.isLast() && !(R.mode === 'trail' && R.goal < 10);   // a trail leg's last wave is not the night's
         G.say(R.mode === 'endless' && R.wave > 10 ? 'WAVE ' + R.wave : (last ? 'LAST WAVE' : 'WAVE ' + R.wave), SD.fmtClock(d.hour * 60) + '  //  ' + R.map.sub(R), { color: R.map.color(R) });
         A.play('wave'); A.music(R.map.music(R));
       } else if (ph === 'bossIntro') {
         const b = SD.ENEMIES[R.bossPending], b2 = d.boss2 && SD.ENEMIES[d.boss2]; G.say(b2 ? b.title + ' AND ' + b2.title : b.title, b2 ? 'TWO CENTURIES, ONE STREET, BOTH OF THEM' : b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
       } else if (ph === 'clear') {
-        const end = R.isLast(), dawn = end && R.wave >= 10;
-        G.say(dawn ? 'DAWN' : end ? 'POSTER TORN DOWN' : 'WAVE CLEARED', dawn ? R.map.dawnLine : end ? 'THE BOUNTY IS YOURS' : R.mods.noShop ? 'THE SALOON IS SHUT. A SUPPLY CRATE IS ON ITS WAY' : R.map.shopLine, { color: 'g', dur: 2.4 });
+        const end = R.isLast(), dawn = end && R.wave >= 10, leg = end && !dawn && R.mode === 'trail';
+        G.say(dawn ? 'DAWN' : leg ? 'LEG RIDDEN' : end ? 'POSTER TORN DOWN' : 'WAVE CLEARED', dawn ? (R.mode === 'trail' ? 'THE END OF THE LONG TRAIL' : R.map.dawnLine) : leg ? 'MAKE CAMP. THE TRAIL GOES ON' : end ? 'THE BOUNTY IS YOURS' : R.mods.noShop ? 'THE SALOON IS SHUT. A SUPPLY CRATE IS ON ITS WAY' : R.map.shopLine, { color: 'g', dur: 2.4 });
         A.play('clear');
       } else if (ph === 'shop') {
         if (G.state !== 'replay') { G.state = 'shop'; SD.UI.openShop(G); A.music('saloon'); }   // a replay settles the saloon itself
@@ -326,6 +367,7 @@ SD.Game = {
     if (G.state === 'title') SD.UI.drawTitle(G);
     else if (G.state === 'pause') SD.UI.drawPause(G);
     else if (G.state === 'over' || G.state === 'victory') SD.UI.drawEnd(G);
+    else if (G.state === 'camp') SD.UI.drawCamp(G);
     SD.UI.drawOverlay(G);
     void Rr;
   },

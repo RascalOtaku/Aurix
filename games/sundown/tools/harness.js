@@ -7,7 +7,7 @@ const vm = require('vm');
 const { Canvas, loadPNG } = require('./canvas-shim');
 
 const GAME = path.resolve(__dirname, '../../../static/games/sundown');
-const FILES = ['00-core', '01-assets', '02-render', '03-input', '04-audio', '10-data', '11-world', '12-run', '13-game', '14-ui', '15-maps', '16-replay', '17-demo', '18-bounty', '19-ledger', '20-ghost', '21-seam'];
+const FILES = ['00-core', '01-assets', '02-render', '03-input', '04-audio', '10-data', '11-world', '12-run', '13-game', '14-ui', '15-maps', '16-replay', '17-demo', '18-bounty', '19-ledger', '20-ghost', '21-seam', '22-trail'];
 
 async function create(opts) {
   opts = opts || {};
