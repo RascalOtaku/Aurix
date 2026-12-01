@@ -38,7 +38,7 @@ rules on Rainwire for ten waves. Four stars open CUSTOM NIGHT: pick any of the e
 story or endless, and the score multiplier moves with each one (records are kept per set of rules).
 The Daily Ride now blows an ill wind: one of the rules, the same for everyone that day.
 
-**The Ledger.** Twenty-six feats, written down the first time you pull them off and kept for good:
+**The Ledger.** Twenty-eight feats, written down the first time you pull them off and kept for good:
 reach dawn without buying whiskey, clear a wave without taking a hit, drop five outlaws with one stick
 of dynamite (chains count), ten kills in one stretch of focus, each boss, a combo of forty, and some
 that count up across every night (a thousand outlaws, five rescues as a posse, three Daily Rides).
@@ -54,6 +54,18 @@ played alongside yours. On the Daily Ride it is the very same town, so you see w
 on any other night the town is new, so only the pace line shows. The ghost never touches your night: its shots hit nothing,
 it earns no feats, and a night ridden with it plays back exactly. Turn it off under GHOST OF YOUR BEST
 in the pause menu.
+
+**The Long Trail.** THE LONG TRAIL on the title is one long night ridden across all three towns, in
+five legs of two hours each: dusk, nightfall, eleven o'clock, zero hour and the hours before dawn.
+Between legs you make camp, and the route forks three ways, one fork to a town. You can only cross to
+the next fork or one either side of it, so a route is planned, not picked. Some forks offer a boon
+(choose one of three: grit, spurs, a powder keg, a greedy purse, a steadier hand and more, and they
+stack), some a doctor who raises your health for good, some a bank with a purse of gold. Your health,
+ammunition, dynamite, gun upgrades and purse ride with you from leg to leg, and a later leg opens in
+that town's saloon. Die on any leg and the trail ends there; the score is every leg added up. Two
+feats belong to it: reaching dawn on the trail, and reaching it through all three towns. Each leg is
+its own replay and plays back exactly, carry and boons included. Left at camp, a trail waits on the
+title until you come back to it.
 
 Every sprite comes from the three packs (Frontier 1864, Frontier Saloon, Rainwire 2089).
 Every sound and all the music are synthesised live with WebAudio. No audio files, no network
@@ -175,11 +187,12 @@ static/games/sundown/
   js/19-ledger.js   the feats, the keepsakes, and what each night has done toward them
   js/20-ghost.js    the ghost of your best: your saved best replay, raced alongside the live night
   js/21-seam.js     Act III: the seam, the town it cuts through (laid out from the seed), its waves
+  js/22-trail.js    the Long Trail: the forked route, camps, boons, and what rides from leg to leg
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           59 headless tests
+  test.js           68 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
@@ -199,7 +212,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 66 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 68 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
@@ -240,6 +253,10 @@ reach dawn with no keepsake, 7 of 10 with the FAMILY BIBLE, 3 with the SILVER SP
 POWDER HORN (its wider blasts catch the bot too). The bible is the strong one on purpose: it is the
 first one most people earn, and it helps the player who is still learning the second map. A night
 with no keepsake is step for step the night it was before, so old replays and the demos still verify (SIMVER 3).
+
+The Long Trail, six trails at each skill: at 0.3 the bot rides to dawn in 2 of 6, at 0.6 in 3 of 6,
+at 1.0 in 5 of 6. The camps heal a little and the doctor more, so a trail is a touch kinder hour for
+hour than a story night, and the boons make up for a town you have not learned yet.
 
 A verified replay is also the groundwork for online leaderboards: a server could run the same
 playback as `verify.js` before it accepts a score, so a score only counts if its night reproduces it. `verify.js` also checks that a daily night was ridden on that day's town and wind, and fails a poster

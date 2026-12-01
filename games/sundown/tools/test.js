@@ -1052,6 +1052,104 @@ function stateHash(R) {
     const x = clone(a.rep); x.map = 'rainwire'; assert(!SD.Replay.verify(x).verified, 'the same inputs on another map are another night');
   });
 
+  await test('the long trail: five legs of three forks, boons that stack, and a leg that carries what you had', () => {
+    const T0 = SD.Trail, legs = T0.route(77);
+    eq(legs.length, 5); eq(JSON.stringify(T0.route(77)), JSON.stringify(legs), 'the same seed, the same map of the night');
+    assert(JSON.stringify(T0.route(78)) !== JSON.stringify(legs), 'another seed, another map');
+    legs.forEach((forks, i) => {
+      eq(forks.length, 3); eq(forks.map(f => f.map).sort().join(), SD.MAP_ORDER.slice().sort().join(), 'leg ' + (i + 1) + ' offers each town once');
+      forks.forEach((f, j) => { eq(f.mut.length, SD.TRAIL_RULES[i][j]); assert(f.mut.every(id => SD.TRAIL_POOL.includes(id))); assert(i === 1 || i === 2 || !f.mut.includes('bloodmoon')); });
+      assert(forks.every(f => (i === 4) === (f.kind === 'dawn')), 'only the last leg ends at dawn');
+    });
+    const T = T0.begin(1, 77); eq(T0.open(T).join(), '0,1,2', 'the first leg: any fork');
+    T.picks.push(0); T.leg = 1; eq(T0.open(T).join(), '0,1', 'from the top fork: straight on or the one below');
+    T.picks[0] = 1; eq(T0.open(T).join(), '0,1,2');
+    // boons fold and stack, within caps
+    const m = T0.mods(['spurs', 'spurs', 'luck', 'calm', 'constructor']); assert(Math.abs(m.dashCd - 0.64) < 1e-9); eq(m.crit, 0.08); eq(m.focus0, 100);
+    eq(T0.mods(Array(9).fill('spurs')).dashCd, 0.4, 'a cap');
+    eq(JSON.stringify(T0.mods([])), JSON.stringify(SD.KEEP_NONE), 'no boons: a plain night');
+    // a leg carrying guns, upgrades, purse, health and dynamite, from wave 5, opening at the saloon
+    const carry = { money: 210, cur: 'coach', weapons: ['revolver', 'coach'], up: { hollow: 1, cylinder: 1, quick: 0, duster: 1, boots: 0, lucky: 0, deadeye: 0 }, players: [{ maxHp: 125, hp: 90, dyn: 4 }] };
+    const R = new SD.Run({ mode: 'trail', seed: 5, map: 'rainwire', trail: { leg: 2, boons: ['drum'], carry } });
+    eq(R.trail.from, 5); eq(R.goal, 6); eq(R.phase, 'shop', 'a later leg opens at the saloon'); eq(R.wave, 4);
+    eq(R.p.money, 210); assert(R.p.weapons.coach && !R.p.weapons.winchester); eq(R.p.cur, 'coach'); eq(R.p.hp, 90); eq(R.p.maxHp, 125); eq(R.p.dynamite, 4); eq(R.p.up.hollow, 1);
+    eq(R.p.ammo.revolver, 6 + 2 + 2, 'big iron and the deep drum'); eq(R.kmods.mag, 2);
+    R.leaveShop(); eq(R.wave, 5); eq(R.waveDef.hour, 4);
+    // a dry town has no saloon: straight into the wave
+    eq(new SD.Run({ mode: 'trail', seed: 5, map: 'sundown', mut: ['dry'], trail: { leg: 1, boons: [], carry } }).phase, 'intro');
+    // the last leg opens the rift at its first wave
+    const L4 = new SD.Run({ mode: 'trail', seed: 6, map: 'sundown', mut: ['dry'], trail: { leg: 3, boons: [], carry } }); eq(L4.wave, 7); eq(L4.phase, 'rift');
+    // what a replay may carry, and what it may not
+    for (const bad of [{ leg: 7, boons: [] }, { leg: 1, boons: [] }, { leg: 0, boons: ['constructor'] }, { leg: 1, boons: [], carry: Object.assign({}, carry, { weapons: ['coach'] }) },
+      { leg: 1, boons: [], carry: Object.assign({}, carry, { players: [{ maxHp: 100, hp: 120, dyn: 2 }] }) }, { leg: 1, boons: [], carry: Object.assign({}, carry, { weapons: ['revolver', 'laser'] }) },
+      { leg: 1, boons: [], carry: Object.assign({}, carry, { players: [] }) }, null, 'leg'])
+      eq(T0.norm(bad, 1), null, JSON.stringify(bad));
+    assert(T0.norm({ leg: 0, boons: [] }, 1) && T0.norm({ leg: 3, boons: ['grit'], carry }, 1));
+    // camp: a boon on offer is seeded, three different ones, and picking it changes what you carry
+    const U = T0.begin(1, 9); U.carry = JSON.parse(JSON.stringify(carry)); U.leg = 1; U.offer = T0.offerFor(U);
+    eq(new Set(U.offer).size, 3); eq(T0.offerFor(U).join(), U.offer.join());
+    U.offer = ['grit', 'purse', 'powder']; assert(!T0.choose(U, 'luck'), 'not on offer');
+    assert(T0.choose(U, 'grit')); eq(U.carry.players[0].maxHp, 150); eq(U.carry.players[0].hp, 115); eq(U.offer, null);
+    T0.clear(); eq(T0.cur(), null);
+  });
+
+  await test('a whole long trail through the game: forks, camps, boons, three towns, dawn, and every leg plays back', async () => {
+    const E = await H.create(), S = E.SD, G = S.Game;
+    G.init(); G.setPlayers(1); G.setMap('sundown');
+    // the title offers it
+    const ti = S.UI.titleItems().findIndex(i => i.act === 'trail'); assert(ti >= 0); eq(S.UI.titleItems()[ti].right, 'FIVE LEGS, THREE TOWNS');
+    S.UI.sel = ti; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'camp', 'the trail opens at camp'); G.draw();
+    const T = S.Trail.live(); assert(T && T.leg === 0);
+    // keep the rider standing inside the sim itself, so a leg plays back the same way it was ridden
+    const step0 = S.Run.prototype.step; S.Run.prototype.step = function (a, b) { if (this.mode === 'trail') for (const q of this.players) if (!q.down) q.hp = Math.max(q.hp, 60); return step0.call(this, a, b); };
+    const B = makeBrain(S, { seed: 4, skill: 1 }), reps = [], seen = new Set();
+    for (let leg = 0; leg < 5; leg++) {
+      const Tn = S.Trail.live(); eq(Tn.leg, leg);
+      if (Tn.offer) { G.draw(); S.UI.campSel = 0; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(S.Trail.live().offer, null, 'a boon picked'); eq(S.Trail.live().boons.length > 0, true); }
+      const T2 = S.Trail.live(), open = S.Trail.open(T2), route = S.Trail.route(T2.seed)[leg];
+      const j = open.find(k => !seen.has(route[k].map)) != null ? open.find(k => !seen.has(route[k].map)) : open[0];
+      S.UI.campSel = j; G.draw(); G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true }));
+      assert(G.state === 'play' || G.state === 'shop', 'riding leg ' + (leg + 1) + ': ' + G.state); eq(G.run.mode, 'trail'); eq(G.run.mapId, route[j].map); seen.add(route[j].map);
+      eq(G.run.trail.leg, leg); if (leg && !G.run.mods.noShop) eq(G.state, 'shop', 'a later leg opens at the saloon');
+      let n = 0;
+      while ((G.state === 'play' || G.state === 'shop' || G.pending) && n++ < 60 * 60 * 12) {
+        if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); }
+        G.stepFrame(S.DT, B.think(G.run));
+        if (n % 3000 === 0) G.draw();
+      }
+      reps.push(JSON.parse(JSON.stringify(G.lastReplay)));
+      if (leg < 4) { eq(G.state, 'camp', 'leg ' + (leg + 1) + ' ends at camp'); G.draw(); }
+    }
+    eq(G.state, 'victory', 'the trail ends at dawn'); G.draw();
+    const r = G.lastResult; assert(r.trail.done && !r.trail.dead); eq(r.legs.length, 5); eq(r.score, r.legs.reduce((a, b) => a + b, 0), 'the trail score is every leg added up');
+    assert(r.newBest); eq(S.store.get(S.Trail.bestKey(1), 0), r.score);
+    assert(S.Ledger.has('trailend'), 'the long trail is written down'); eq(r.trail.towns, 3); assert(S.Ledger.has('threetowns'));
+    assert(!S.Ledger.has('dawn1864') && !S.Ledger.has('dawn2089') && !S.Ledger.has('dawnseam'), 'a trail leg is not a town\'s dawn');
+    eq(S.Trail.live(), null, 'nothing left to ride');
+    reps.forEach((rep, i) => { eq(rep.mode, 'trail'); eq(rep.trail.leg, i); eq(!!rep.trail.carry, i > 0); const v = S.Replay.verify(rep); assert(v.verified && v.won, 'leg ' + (i + 1) + ' plays back exactly'); });
+    assert(/THE LONG TRAIL, LEG 5/.test(S.Replay.describe(S.Replay.list()[0])));
+    // a damaged carry is refused
+    const bad = JSON.parse(JSON.stringify(reps[2])); bad.trail.carry.players[0].hp = 9999; eq(S.Replay.problem(bad), 'DAMAGED REPLAY');
+    const plain = JSON.parse(JSON.stringify(reps[0])); plain.mode = 'story'; eq(S.Replay.problem(plain), 'DAMAGED REPLAY', 'only a trail leg carries a trail');
+    // NEW TRAIL from the end screen; then giving up from the pause menu ends it, shot dead
+    S.UI.endSel = 0; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'camp'); assert(S.Trail.live().leg === 0);
+    const fk = S.Trail.open(S.Trail.live())[0]; S.UI.campSel = fk; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'play');
+    eq(S.Trail.cur().riding.fork, fk, 'the leg is written down as it starts');
+    // the tab closes mid-leg: back at camp, only that fork is open, and the camp says why
+    G.toTitle(); G.toCamp(); eq(G.state, 'camp'); eq(JSON.stringify(S.Trail.open(S.Trail.live())), JSON.stringify([fk])); assert(/HALF RIDDEN/.test(S.UI.campNote.text)); G.draw();
+    S.UI.campSel = fk; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'play');
+    for (let i = 0; i < 120; i++) G.stepFrame(S.DT, S.blankInput());
+    G.pending = { won: false, t: 2.6 };   // shot down, and the finish is queued: giving up now must not finish the leg twice
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'pause');
+    const items = S.UI.pauseItems(); assert(!items.some(i => i.act === 'restart'), 'no restarting a leg'); S.UI.pauseSel = items.findIndex(i => i.act === 'giveup'); G.draw();
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'over'); assert(G.lastResult.trail.dead); eq(S.Trail.live(), null); G.draw();
+    const sc = S.Trail.cur().score; for (let i = 0; i < 200; i++) G.stepFrame(S.DT, S.blankInput()); eq(S.Trail.cur().score, sc, 'the leg is counted once'); eq(G.state, 'over');
+    // camp: leave for the title and come back; GIVE UP THIS TRAIL clears it
+    G.newTrail(); G.stepFrame(S.DT, Object.assign(S.blankInput(), { back: true })); eq(G.state, 'title'); assert(/LEG 1\/5/.test(S.UI.titleItems()[ti].right));
+    S.UI.sel = ti; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'camp');
+    S.UI.campSel = 3; G.draw(); G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'title'); eq(S.Trail.cur(), null);
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);

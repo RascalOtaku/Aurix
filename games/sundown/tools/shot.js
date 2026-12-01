@@ -164,6 +164,19 @@ async function main() {
   G.draw(); save('37-seam-two-bosses');
   G.toTitle(); G.setMap('sundown'); SD.Ghost.set(true);
 
+  // the long trail: the title, camp and its forks, a boon to choose, a leg in the saloon, and the end at dawn
+  SD.Ghost.set(false); G.setPlayers(1); G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'trail'); G.t = 40; G.draw(); save('38-title-trail');
+  G.newTrail(); SD.UI.campSel = 1; G.draw(); save('39-trail-camp');
+  for (let leg = 0; leg < 3; leg++) {
+    const T = SD.Trail.live(); if (T.offer) { SD.UI.campSel = 0; G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { confirm: true })); }
+    SD.UI.campSel = SD.Trail.open(SD.Trail.live())[leg % SD.Trail.open(SD.Trail.live()).length]; G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { confirm: true }));
+    if (leg === 2 && G.state === 'shop') { G.draw(); save('41-trail-saloon'); }
+    let n = 0; while ((G.state === 'play' || G.state === 'shop' || G.pending) && n++ < 60 * 60 * 10) play(1, { god: true });
+    if (leg === 1 && SD.Trail.live() && SD.Trail.live().offer) { G.draw(); save('40-trail-boon'); }
+  }
+  if (G.state === 'camp') { SD.UI.campSel = SD.Trail.open(SD.Trail.live())[0]; G.draw(); save('42-trail-route'); }
+  G.toTitle(); SD.Trail.clear(); G.setMap('sundown'); SD.Ghost.set(true);
+
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
     G.start('story'); const b2 = makeBrain(SD, { seed: 3 }); SD.input.mode = 'pad'; // no mouse crosshair: the bot aims with a stick

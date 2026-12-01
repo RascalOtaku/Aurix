@@ -109,6 +109,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     if (R.mut.length) this.head.mut = R.mut.slice();
     if (R.contract) { this.head.contract = R.contract; this.head.goal = R.goal; }
     if (R.keep) this.head.keep = R.keep;
+    if (R.trail) this.head.trail = SD.Trail.pack(R.trail);
   }
   Recorder.prototype.push = function (R, inps) {
     if (R.steps % CHECK_EVERY === 0) this.checks.push([R.steps, stateHash(R)]);
@@ -132,6 +133,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (h.mut) out.mut = h.mut.slice();
       if (h.contract) { out.contract = h.contract; out.goal = h.goal; }
       if (h.keep) out.keep = h.keep;
+      if (h.trail) out.trail = SD.Trail.pack(h.trail);
       return out;
     },
     // made before the daily ride had an ill wind (v1.4)? compares the version numbers, not the strings
@@ -155,6 +157,8 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       if (rep.mode === 'contract' && !(rep.goal > 0)) return 'DAMAGED REPLAY';
       // a keepsake rides story and endless nights only, and has to be one this version knows
       if (rep.keep != null && (!SD.isKeep || !SD.isKeep(rep.keep) || !SD.keepAllowed(rep.mode))) return 'KEEPSAKE THIS VERSION DOES NOT KNOW';
+      // a leg of the long trail rides with what it carried in; anything else carries nothing
+      if (rep.mode === 'trail' ? !(SD.Trail && SD.Trail.norm(rep.trail, rep.players)) : rep.trail != null) return 'DAMAGED REPLAY';
       return null;
     },
 
@@ -162,7 +166,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
        drift is the step where the sim first disagreed with the recording, if it ever did. */
     player(rep) {
       const why = SD.Replay.problem(rep); if (why) throw new Error(why);
-      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal, keep: rep.keep });
+      const R = new SD.Run({ mode: rep.mode, seed: rep.seed, map: rep.map, players: rep.players, record: false, mut: rep.mut || [], contract: rep.contract, goal: rep.goal, keep: rep.keep, trail: rep.trail });
       const P = { rep, R, dec: rep.st.map(s => new Decoder(s)), ci: 0, ei: 0, drift: null, done: false, shops: [] };
       // a cut-off or edited stream ends playback as out of step instead of throwing out of the game loop
       P.advance = function () {
@@ -222,7 +226,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
       const data = JSON.stringify(rep), key = 'replay.' + slot;
       if (data.length > SD.Replay.LIMIT) return false;   // too big on its own: refuse it before clearing room for it
       let idx = SD.Replay.index().filter(e => e.slot !== slot);
-      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date, contract: rep.contract || null, mut: rep.mut || [], keep: rep.keep || null,
+      const entry = { slot, label: label || '', map: rep.map, mode: rep.mode, players: rep.players, daily: rep.daily, date: rep.date, contract: rep.contract || null, mut: rep.mut || [], keep: rep.keep || null, leg: rep.trail ? rep.trail.leg : null,
         score: rep.result.score, wave: rep.result.wave, won: rep.result.won, size: data.length };
       // make room: drop the oldest replays that are not a best (then any) until this one fits
       let total = idx.reduce((a, e) => a + (e.size || 0), 0) + data.length;
@@ -247,6 +251,7 @@ SD.SIMVER = 3;            // bump whenever a change to the sim would make old re
     describe(e) {
       const m = SD.map(e.map), C = e.contract && SD.contract(e.contract), n = (e.mut || []).length;
       if (C) return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + 'POSTER: ' + C.tag + (e.players === 2 ? ' POSSE' : '');
+      if (e.mode === 'trail') return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + 'THE LONG TRAIL, LEG ' + ((e.leg | 0) + 1) + ': ' + m.name + (e.players === 2 ? ' POSSE' : '') + (n ? ' +' + n + ' RULE' + (n > 1 ? 'S' : '') : '');
       const mode = (e.mode === 'daily' ? 'DAILY ' + String(e.daily || '').replace(/(\d{4})(\d\d)(\d\d)/, '$2-$3') : e.mode === 'endless' ? 'ENDLESS' : 'STORY') + (n && e.mode !== 'daily' ? ' +' + n + ' RULE' + (n > 1 ? 'S' : '') : '');
       const K = SD.isKeep && SD.isKeep(e.keep) && SD.KEEPSAKES[e.keep];
       return (e.slot === 'last' ? 'LAST RUN: ' : e.label ? e.label + ': ' : '') + m.name + ' ' + mode + (e.players === 2 ? ' POSSE' : '') + (K ? ' +' + K.tag : '');

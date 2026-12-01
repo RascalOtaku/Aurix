@@ -54,6 +54,9 @@ SD.FEATS = [
   { id: 'dawnseam', name: 'BOTH CENTURIES',    line: 'REACH DAWN ON THE SEAM.' },
   { id: 'online',   name: 'ON THE LINE',       line: 'TEN KILLS ON THE SEAM ITSELF IN ONE NIGHT.' },
   { id: 'twoatonce', name: 'TWO AT ONCE',      line: 'PUT DOWN BOTH OF THE LAST HOUR\'S BOSSES ON THE SEAM.' },
+  // the long trail
+  { id: 'trailend', name: 'THE LONG TRAIL',    line: 'RIDE ALL FIVE LEGS OF THE LONG TRAIL TO DAWN.' },
+  { id: 'threetowns', name: 'THREE TOWNS, ONE NIGHT', line: 'REACH THE END OF THE TRAIL HAVING RIDDEN ALL THREE TOWNS.' },
 ];
 SD.feat = id => SD.FEATS.find(f => f.id === id) || null;
 SD.keepFeat = k => SD.FEATS.find(f => f.keep === k) || null;
@@ -129,7 +132,8 @@ SD.Ledger = {
     if (!this.live() && !(this.T && this.T.R === R)) return { got: [], keeps: [] };
     const T = this.T;
     this.flush();
-    const dawn = res.won && R.goal >= 10 && R.mode !== 'daily' && R.mode !== 'contract';
+    const dawn = res.won && R.goal >= 10 && R.mode !== 'daily' && R.mode !== 'contract' && R.mode !== 'trail';
+    if (res.trail && res.trail.done && !res.trail.dead) { this.award('trailend'); if (res.trail.towns >= 3) this.award('threetowns'); }
     if (dawn) {
       this.award(R.mapId === 'rainwire' ? 'dawn2089' : R.mapId === 'seam' ? 'dawnseam' : 'dawn1864');
       if (!T.whiskey) this.award('teetotal');
@@ -139,7 +143,7 @@ SD.Ledger = {
     if (R.bestCombo >= 40) this.award('streak');
     if (R.score >= 100000) this.award('sixfig');
     // stacked deck: dawn on a story night, or ten waves cleared on an endless one (which is never won)
-    if ((res.won || (R.mode === 'endless' && R.stats.waves >= 10)) && R.mode !== 'daily' && R.mode !== 'contract' && R.mut.length >= 4) this.award('stacked');
+    if ((res.won || (R.mode === 'endless' && R.stats.waves >= 10)) && R.mode !== 'daily' && R.mode !== 'contract' && R.mode !== 'trail' && R.mut.length >= 4) this.award('stacked');
     const day = R.mode === 'daily' && SD.Game.daily ? SD.Game.daily.key : 0;
     if (day) {
       const S = this.stats();
