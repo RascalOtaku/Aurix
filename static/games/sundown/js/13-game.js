@@ -225,7 +225,7 @@ SD.Game = {
         G.say(R.mode === 'endless' && R.wave > 10 ? 'WAVE ' + R.wave : (last ? 'LAST WAVE' : 'WAVE ' + R.wave), SD.fmtClock(d.hour * 60) + '  //  ' + R.map.sub(R), { color: R.map.color(R) });
         A.play('wave'); A.music(R.map.music(R));
       } else if (ph === 'bossIntro') {
-        const b = SD.ENEMIES[R.bossPending]; G.say(b.title, b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
+        const b = SD.ENEMIES[R.bossPending], b2 = d.boss2 && SD.ENEMIES[d.boss2]; G.say(b2 ? b.title + ' AND ' + b2.title : b.title, b2 ? 'TWO CENTURIES, ONE STREET, BOTH OF THEM' : b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
       } else if (ph === 'clear') {
         const end = R.isLast(), dawn = end && R.wave >= 10;
         G.say(dawn ? 'DAWN' : end ? 'POSTER TORN DOWN' : 'WAVE CLEARED', dawn ? R.map.dawnLine : end ? 'THE BOUNTY IS YOURS' : R.mods.noShop ? 'THE SALOON IS SHUT. A SUPPLY CRATE IS ON ITS WAY' : R.map.shopLine, { color: 'g', dur: 2.4 });
@@ -244,6 +244,10 @@ SD.Game = {
     on('bell', n => { A.play('bell'); if (n === 1) G.say('MIDNIGHT', G.run ? G.run.map.bellLine : '', { color: 'w', dur: 3.4 }); });
     on('riftOpen', () => { A.play('rift'); shake(14); G.whiteout = 0.8; G.riftV = 1; G.say('ZERO HOUR', G.run ? G.run.map.riftLine : '', { color: 'm', subColor: 'c', dur: 3.6 }); SD.input.rumble(1, 600); });
     on('riftSwap', () => { if (G.throttle('swap', 0.09)) A.play('glitch', 0.35); });
+    // the seam (Act III): someone changes century, you cross it, or a kill lands right on it
+    on('seamCross', () => { if (G.throttle('cross', 0.12)) A.play('glitch', 0.5); });
+    on('seamSide', () => { const R = G.run; if (R && R.phase === 'wave' && !(R.boss && !R.boss.dead)) A.music(R.map.music(R)); });
+    on('seamKill', () => { if (G.throttle('seamk', 0.2)) A.play('crit', 0.6); });
     on('shot', (k, w) => {
       A.play(w.sfx, k === 'arc' ? 0.55 : 1); shake(w.kick * 0.55);
       if (w.after) G.after(0.22, () => A.play(w.after, 0.6));
@@ -355,6 +359,7 @@ SD.Game = {
       else if (d.rift) { Rr.circle(d.x, d.y, d.r, '#ff3ec8', 0.18 * a); }
       else { g.globalAlpha = 0.55 * a; g.fillStyle = '#16100a'; g.beginPath(); g.ellipse(d.x + ox, d.y + oy, d.r, d.r * 0.55, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
     }
+    if (M.decorate) M.decorate(G, R, Rr);   // the seam, in Act III
     // flat props (boardwalks) are part of the floor
     for (const f of W.flats) if (Rr.onScreen(f.x, f.y, 60)) Rr.drawSprite(f.sprite, f.row, 0, f.x, f.y, {});
 
@@ -471,7 +476,7 @@ SD.Game = {
     for (const f of R.floaters) {
       const sx = f.x - Rr.cam.x, sy = f.y - Rr.cam.y;
       if (sx < -20 || sx > SD.W + 20 || sy < -20 || sy > SD.H + 20) continue;
-      Rr.text(f.crit ? f.v + '!' : f.v, sx, sy, { align: 'center', color: f.crit ? 'y' : 'w', alpha: Math.min(1, f.t * 3) });
+      Rr.text(f.crit ? f.v + '!' : f.v, sx, sy, { align: 'center', color: f.seam ? 'm' : f.crit ? 'y' : 'w', alpha: Math.min(1, f.t * 3) });
     }
     // the rift wavefront: scanline bands while it spreads
     if (rift && W.rift.r < W.rift.max) {
