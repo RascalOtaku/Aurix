@@ -1207,6 +1207,9 @@ function stateHash(R) {
     assert(G.duel.done); assert(!G.duel.won, 'the quicker friend on the pad wins'); eq(S.Duel.beaten(), 1); G.draw();
     for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
     G.stepFrame(S.DT, conf()); eq(G.state, 'duel', 'a friend can go again at once'); eq(G.duel.round, 0); eq(G.duel.np, 2);
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'title'); eq(S.UI.duelSel, 8, 'walking off a friend duel keeps the friend row picked');
+    // a zero-millisecond record from an old save is no record
+    S.store.set('duel.draw', 0); eq(S.Duel.bestDraw(), null); S.store.set('duel.draw', 231); eq(S.Duel.bestDraw(), 231); S.store.set('duel.draw', 0);
     // shot down by a rival: ENTER goes straight back into the same street
     G.duel = null; G.toTitle(); G.setPlayers(1); S.Duel.start(G, 'vane', 2);
     n = 0; while (G.duel.phase !== 'over' && n++ < 60 * 60) G.stepFrame(S.DT, S.blankInput());

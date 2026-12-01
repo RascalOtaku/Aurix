@@ -30,7 +30,7 @@ SD.Duel = {
   index(id) { return SD.DUELISTS.findIndex(d => d.id === id); },
   beaten() { return SD.store.get('duel.beat', 0); },          // how far up the ladder you have shot
   open(id) { return this.index(id) <= this.beaten(); },
-  bestDraw() { return SD.store.get('duel.draw', 0); },          // the quickest winning draw, in ms
+  bestDraw() { const v = SD.store.get('duel.draw', null); return typeof v === 'number' && v > 0 ? v : null; },   // the quickest winning draw, in ms (null: none yet)
   // o: { opp: id, or null for two players; seed }
   make(o) {
     const D = { v: 1, opp: o.opp || null, np: o.opp ? 1 : 2, seed: o.seed >>> 0, rng: SD.makeRng(o.seed >>> 0), round: 0, wins: [0, 0],
@@ -91,7 +91,7 @@ SD.Duel = {
     for (const i of people) {
       if (!press[i]) continue;
       const S = D.sides[i];
-      if (S.drawn == null) { S.drawn = s; S.s0 = D.t; D.ev.push({ k: 'drawn', side: i }); continue; }
+      if (S.drawn == null) { S.drawn = Math.max(s, SD.DT); S.s0 = D.t; D.ev.push({ k: 'drawn', side: i }); continue; } // a press on the bell's own frame still took a frame
       const z = this.zone(this.sight(D.t - S.s0, S.sway));
       S.shots.push({ at: s, hit: !!z, zone: z }); D.ev.push({ k: 'shot', side: i, hit: !!z, zone: z });
       if (z) hits.push({ side: i, zone: z }); else S.s0 = D.t; // a miss: the iron drops back to the hip
@@ -122,7 +122,7 @@ SD.Duel = {
       if (D.opp === 'marshal') SD.Ledger.award('quickhand');
     }
     for (const R of D.rounds) if (R.win === 0 && R.draw[0] != null && R.draw[0] < 0.2) SD.Ledger.award('sub200');
-    if (D.won && D.quick != null) { const ms = Math.round(D.quick * 1000), b = this.bestDraw(); if (!b || ms < b) { SD.store.set('duel.draw', ms); out.best = true; } }
+    if (D.won && D.quick != null) { const ms = Math.round(D.quick * 1000), b = this.bestDraw(); if (b == null || ms < b) { SD.store.set('duel.draw', ms); out.best = true; } }
     return out;
   },
   ms(s) { return s == null ? '--' : (s).toFixed(3).replace(/^0/, '') + 'S'; },
@@ -140,15 +140,21 @@ Object.assign(SD.Duel, {
   },
   update(G, dt, inp, inp2) {
     const D = G.duel; if (!D) return G.toTitle();
+    const U = SD.UI, pt = U.pointer(inp), tap = pt.click && pt.hit >= 0 ? U.hits[pt.hit].i : -1;   // touch and mouse: the words on screen are buttons too
     if (D.phase === 'over') {
       D.acc += dt;
-      if ((inp.confirm || (inp2 && inp2.confirm) || inp.back) && D.acc > 0.6) { SD.audio.play('select'); this.leave(G, inp.back ? null : 'again'); }
+      const go = inp.confirm || (inp2 && inp2.confirm) || tap === 201, out = inp.back || tap === 202;
+      if ((go || out) && D.acc > 0.6) { SD.audio.play('select'); this.leave(G, out ? null : 'again'); }
       return;
     }
-    if (inp.pause || inp.back || (inp2 && inp2.pause)) { SD.audio.play('select'); return this.leave(G, null); }   // walking away concedes nothing and earns nothing
+    if (inp.pause || inp.back || (inp2 && inp2.pause) || tap === 202) { SD.audio.play('select'); return this.leave(G, null); }   // walking away concedes nothing and earns nothing
+    // on displays faster than 60 Hz some frames run no step: keep their trigger for the next step, so no draw is lost
+    const pull = (s, c) => s && c ? Object.assign({}, s, { fire: s.fire || c.fire, confirm: s.confirm || c.confirm, alt: s.alt || c.alt }) : s;
+    inp = pull(inp, D.carry); inp2 = pull(inp2, D.carry2);
     D.acc += dt; let n = 0;
     while (D.acc >= SD.DT && n < 6) { this.step(D, n ? Object.assign({}, inp, { fire: inp.fire, confirm: false }) : inp, inp2); D.acc -= SD.DT; n++; this.sound(G, D); if (D.phase === 'over') break; }
     if (n >= 6) D.acc = 0;
+    D.carry = n === 0 ? inp : null; D.carry2 = n === 0 ? inp2 : null;
     if (D.phase === 'over' && !D.recorded) { D.recorded = true; D.acc = 0; D.news = this.record(D); }
     for (const f of D.fx) f.t += dt; D.fx = D.fx.filter(f => f.t < f.life);
   },
@@ -170,6 +176,7 @@ Object.assign(SD.Duel, {
     const D = G.duel, opp = D && D.opp; G.duel = null;
     if (again && D && (D.np === 2 || !D.won)) return this.start(G, opp);   // shot down, or a friend: straight back into the street
     G.toTitle(); SD.UI.openDuels(again && opp ? (D.won && SD.DUELISTS[this.index(opp) + 1] ? SD.DUELISTS[this.index(opp) + 1].id : opp) : opp);
+    if (D && D.np === 2) SD.UI.duelSel = SD.DUELISTS.length;   // back on the friend row
   },
 });
 
@@ -251,13 +258,19 @@ Object.assign(SD.Duel, {
         if (N.opened) lines.push('NEXT ON THE STREET: ' + N.opened);
         if (D.won && D.opp === 'marshal') lines.push('NOBODY IN TWO CENTURIES IS QUICKER');
         lines.forEach((l, n) => R.text(l, SD.W / 2, 124 + n * 12, { align: 'center', color: n ? 'c' : 'g' }));
-        R.text('ENTER ' + (D.np === 2 || !D.won ? 'AGAIN' : N.opened ? 'TO THE NEXT' : 'BACK TO THE STREET') + '  //  ESC LEAVE', SD.W / 2, SD.H - 19, { align: 'center', color: 'd' });
+        const a = D.np === 2 || !D.won ? 'AGAIN' : N.opened ? 'TO THE NEXT' : 'BACK TO THE STREET';
+        R.text('ENTER ' + a, SD.W / 2 - 12, SD.H - 19, { align: 'right', color: 'y' }); U.hitbox(SD.W / 2 - 12 - R.textWidth('ENTER ' + a) - 4, SD.H - 23, R.textWidth('ENTER ' + a) + 8, 16, 201);
+        R.text('//  ESC LEAVE', SD.W / 2 + 4, SD.H - 19, { color: 'd' }); U.hitbox(SD.W / 2, SD.H - 23, R.textWidth('//  ESC LEAVE') + 8, 16, 202);
       } else {
         R.text(head, SD.W / 2, 72, { align: 'center', color: L.win === 0 || D.np === 2 ? 'y' : L.win < 0 ? 'w' : 'r' });
         R.text(sub, SD.W / 2, 86, { align: 'center', color: 'd' });
       }
     }
-    if (D.phase !== 'over') R.text(D.phase === 'draw' && D.sides[0].s0 != null ? 'FIRE AGAIN AS THE SIGHT CROSSES THE HEART' : 'FIRE TO DRAW, ONLY ON THE THIRD BELL  //  ESC WALK AWAY', SD.W / 2, SD.H - 19, { align: 'center', color: 'd' });
+    if (D.phase !== 'over') {
+      const touch = SD.input.mode === 'touch', how = touch ? 'TAP THE RIGHT HALF' : 'FIRE';
+      R.text(D.phase === 'draw' && D.sides[0].s0 != null ? how + ' AGAIN AS THE SIGHT CROSSES THE HEART' : how + ' TO DRAW, ONLY ON THE THIRD BELL', SD.W / 2, SD.H - 19, { align: 'center', color: 'd' });
+      R.text('WALK AWAY', 22, SD.H - 19, { color: 'y' }); U.hitbox(16, SD.H - 23, R.textWidth('WALK AWAY') + 12, 16, 202);
+    }
     U.drawToast(G, SD.H - 40);
   },
 });
@@ -267,10 +280,11 @@ Object.assign(SD.Duel, {
   rows(G) { const r = SD.DUELISTS.map(d => ({ id: d.id })); if (G.players === 2) r.push({ id: null }); return r; },
   updateLadder(G, inp) {
     const U = SD.UI, rows = this.rows(G);
-    if (inp.back) { U.screen = 'title'; SD.audio.play('select'); return; }
     U.duelSel = U.nav(inp, rows.length, Math.min(U.duelSel || 0, rows.length - 1));
-    const pt = U.pointer(inp); if (pt.hover >= 0) U.duelSel = U.hits[pt.hover].i;
-    if (!(inp.confirm || pt.click && pt.hit >= 0)) return;
+    const pt = U.pointer(inp), hov = pt.hover >= 0 ? U.hits[pt.hover].i : -1, hit = pt.click && pt.hit >= 0 ? U.hits[pt.hit].i : -1;
+    if (inp.back || hit === 101) { U.screen = 'title'; SD.audio.play('select'); return; }
+    if (hov >= 0 && hov < rows.length) U.duelSel = hov;
+    if (!(inp.confirm || hit >= 0 && hit < rows.length)) return;
     const row = rows[U.duelSel];
     if (row.id && !this.open(row.id)) { SD.audio.play('deny'); U.toast('SHOOT ' + SD.DUELISTS[this.index(row.id) - 1].name + ' FIRST', 'o'); return; }
     this.start(G, row.id);
@@ -278,7 +292,7 @@ Object.assign(SD.Duel, {
   drawLadder(G) {
     const R = SD.R, U = SD.UI, rows = this.rows(G), sel = Math.min(U.duelSel || 0, rows.length - 1);
     U.bigText('SHOWDOWN', SD.W / 2, 32, 'y', 2, 'center');
-    R.text('THE STREET, TWO CENTURIES OF IT.  ' + Math.min(this.beaten(), SD.DUELISTS.length) + '/' + SD.DUELISTS.length + ' SHOT' + (this.bestDraw() ? '  //  QUICKEST DRAW ' + this.ms(this.bestDraw() / 1000) : ''), SD.W / 2, 70, { align: 'center', color: 'd' });
+    R.text('THE STREET, TWO CENTURIES OF IT.  ' + Math.min(this.beaten(), SD.DUELISTS.length) + '/' + SD.DUELISTS.length + ' SHOT' + (this.bestDraw() != null ? '  //  QUICKEST DRAW ' + this.ms(this.bestDraw() / 1000) : ''), SD.W / 2, 70, { align: 'center', color: 'd' });
     const X = 26, Y = 88, Wd = 270, rh = 22;
     rows.forEach((row, i) => {
       const y = Y + i * rh, on = i === sel, d = row.id && this.opp(row.id), open = !row.id || this.open(row.id), beat = row.id && this.index(row.id) < this.beaten();
@@ -291,7 +305,7 @@ Object.assign(SD.Duel, {
     const row = rows[sel], d = row.id && this.opp(row.id), open = !row.id || this.open(row.id), PX = 316, PY = 88, PW = SD.W - PX - 26, PH = rows.length * rh - 3;
     R.panel(PX, PY, PW, PH, { alpha: 0.85, edge: '#7a5530' });
     if (d && open) {
-      R.drawSprite(d.sheet + 'Idle', 2, Math.floor(G.t * 5) % 4, R.cam.x + PX + 60, R.cam.y + PY + PH - 24, { scale: 2 * (d.big || 1), shadow: 12 });
+      R.drawSprite(SD.assets.sheet(d.sheet + 'Idle') ? d.sheet + 'Idle' : d.sheet, 2, Math.floor(G.t * 5) % 4, R.cam.x + PX + 60, R.cam.y + PY + PH - 24, { scale: 2 * (d.big || 1), shadow: 12 });
       const tx = PX + 120;
       R.text(d.name, tx, PY + 12, { color: 'r' });
       R.text(SD.map(d.map).name + ', ' + SD.map(d.map).year, tx, PY + 26, { color: d.era === '2089' ? 'c' : d.era === 'seam' ? 'm' : 'o' });
@@ -306,6 +320,7 @@ Object.assign(SD.Duel, {
       SD.wrap('SAME BELL, SAME RULES. BEST OF THREE. EACH OF YOU HAS YOUR OWN SIGHT, AND THE QUICKER ONE TO THE HEART TAKES THE ROUND.', 46).forEach((l, n) => R.text(l, PX + 14, PY + 34 + n * 11, { color: 'w' }));
     }
     R.text('UP/DOWN PICK  //  ENTER STEP INTO THE STREET  //  ESC BACK', SD.W / 2, SD.H - 19, { align: 'center', color: 'd' });
+    R.text('BACK', 22, SD.H - 18, { color: 'y' }); U.hitbox(16, SD.H - 22, 40, 16, 101);
     U.drawToast(G, SD.H - 40);
   },
 });
