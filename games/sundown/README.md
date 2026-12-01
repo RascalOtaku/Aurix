@@ -38,7 +38,7 @@ rules on Rainwire for ten waves. Four stars open CUSTOM NIGHT: pick any of the e
 story or endless, and the score multiplier moves with each one (records are kept per set of rules).
 The Daily Ride now blows an ill wind: one of the rules, the same for everyone that day.
 
-**The Ledger.** Twenty-eight feats, written down the first time you pull them off and kept for good:
+**The Ledger.** Thirty feats, written down the first time you pull them off and kept for good:
 reach dawn without buying whiskey, clear a wave without taking a hit, drop five outlaws with one stick
 of dynamite (chains count), ten kills in one stretch of focus, each boss, a combo of forty, and some
 that count up across every night (a thousand outlaws, five rescues as a posse, three Daily Rides).
@@ -66,6 +66,15 @@ that town's saloon. Die on any leg and the trail ends there; the score is every 
 feats belong to it: reaching dawn on the trail, and reaching it through all three towns. Each leg is
 its own replay and plays back exactly, carry and boons included. Left at camp, a trail waits on the
 title until you come back to it.
+
+**Showdown.** SHOWDOWN on the title is no waves and no saloon: two gunslingers, a street at noon,
+and a church bell. Wait for the third toll. Fire to draw, and your sight starts rising from the hip;
+fire again as it crosses the other gunslinger's heart (or the hat, for a clean one). Draw before the
+third bell and the round is theirs. First to two rounds. Eight rivals stand on the ladder, from Cold
+Cody Pike, who is slow, to MARSHAL-7, who has never been outdrawn, and each one opens the next. They
+try to make you flinch: a crow, a tumbleweed, a twitch of the hand, and on Rainwire a glitch that
+shouts DRAW before the bell. The game keeps your quickest winning draw. As a posse of two, the last
+row is a duel against the friend on the other pad. Two feats belong to it.
 
 Every sprite comes from the three packs (Frontier 1864, Frontier Saloon, Rainwire 2089).
 Every sound and all the music are synthesised live with WebAudio. No audio files, no network
@@ -188,11 +197,12 @@ static/games/sundown/
   js/20-ghost.js    the ghost of your best: your saved best replay, raced alongside the live night
   js/21-seam.js     Act III: the seam, the town it cuts through (laid out from the seed), its waves
   js/22-trail.js    the Long Trail: the forked route, camps, boons, and what rides from leg to leg
+  js/23-duel.js     Showdown: the duel's own small sim, the eight rivals, the ladder and the street
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           68 headless tests
+  test.js           70 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
@@ -212,7 +222,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 68 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 70 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
@@ -257,6 +267,10 @@ with no keepsake is step for step the night it was before, so old replays and th
 The Long Trail, six trails at each skill: at 0.3 the bot rides to dawn in 2 of 6, at 0.6 in 3 of 6,
 at 1.0 in 5 of 6. The camps heal a little and the doctor more, so a trail is a touch kinder hour for
 hour than a story night, and the boons make up for a town you have not learned yet.
+
+Showdown, forty duels against each rival with a bot that times its second shot perfectly: drawing
+at 0.35 seconds it beats MARSHAL-7 in 85 of 100 and everyone else every time; a person's second
+shot is rarely perfect, so the last two rivals should feel close.
 
 A verified replay is also the groundwork for online leaderboards: a server could run the same
 playback as `verify.js` before it accepts a score, so a score only counts if its night reproduces it. `verify.js` also checks that a daily night was ridden on that day's town and wind, and fails a poster

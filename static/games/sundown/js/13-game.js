@@ -216,6 +216,8 @@ SD.Game = {
       }
     } else if (G.state === 'replay') {
       G.stepReplay(dt, inp, inp2);
+    } else if (G.state === 'duel') {
+      SD.Duel.update(G, dt, inp, inp2);
     } else if (G.state !== 'boot') {
       // either of the posse can work the menus (pause, the saloon, the end screen)
       if (inp2) { inp = Object.assign({}, inp); for (const k of ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause', 'any']) inp[k] = inp[k] || inp2[k]; }
@@ -371,6 +373,7 @@ SD.Game = {
     else if (G.state === 'pause') SD.UI.drawPause(G);
     else if (G.state === 'over' || G.state === 'victory') SD.UI.drawEnd(G);
     else if (G.state === 'camp') SD.UI.drawCamp(G);
+    else if (G.state === 'duel') SD.Duel.draw(G);
     SD.UI.drawOverlay(G);
     void Rr;
   },
@@ -581,7 +584,7 @@ SD.Game = {
     }
   },
   queuePlayer(R) {
-    if (this.state === 'title') return;
+    if (this.state === 'title' || this.state === 'duel') return;
     for (const q of R.players) this.queueGunslinger(R, q);
     // the ghost's gunslinger, where you rode the same town last time (only when it is the same town)
     const g = this.ghost;
