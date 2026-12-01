@@ -650,14 +650,14 @@ function stateHash(R) {
     const items = SD.UI.titleItems(), ri = items.findIndex(i => i.act === 'replays'); assert(ri > 0 && /SAVED/.test(items[ri].right), 'title shows saved replays');
     SD.UI.sel = ri; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(SD.UI.screen, 'replays'); G.draw();
     const n = SD.Replay.list().length; assert(n >= 2, 'last and best listed');
-    G.stepFrame(SD.DT, Object.assign(bl(), { left: true })); eq(SD.UI.repAct, 2, 'left from WATCH wraps to DELETE');
+    G.stepFrame(SD.DT, Object.assign(bl(), { left: true })); eq(SD.UI.repAct, 3, 'left from WATCH wraps to DELETE');
     G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(SD.Replay.list().length, n - 1, 'deleted one'); G.draw();
     SD.UI.repSel = 0; SD.UI.repAct = 0; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(G.state, 'replay', 'watch from the list');
     G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(SD.UI.screen, 'replays');
     G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(SD.UI.screen, 'title');
-    // the end screen's four buttons
+    // the end screen's five buttons
     G.start('story'); for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl()); G.finish(false); G.draw();
-    eq(SD.UI.endItems(G).length, 4);
+    eq(SD.UI.endItems(G).length, 5);
     SD.UI.endSel = 0; G.stepFrame(SD.DT, Object.assign(bl(), { right: true })); eq(SD.UI.endSel, 1);
     G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(G.state, 'replay'); assert(!G.replay.attract);
     G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(G.state, 'title');
@@ -784,7 +784,7 @@ function stateHash(R) {
     G.start('contract'); eq(G.run.contract, 'drygulch', 'restart keeps the poster');
     for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, bl()); G.finish(true);
     eq(G.lastResult.contract, 'drygulch'); eq(G.lastResult.bounty2.stars, 1); G.draw();
-    const end = SD.UI.endItems(G); eq(end[3].act, 'board'); SD.UI.endSel = 3; press({ confirm: true }); eq(SD.UI.screen, 'board'); eq(SD.UI.boardSel, 3, 'back on the poster you rode');
+    const end = SD.UI.endItems(G); eq(end[4].act, 'board'); SD.UI.endSel = 4; press({ confirm: true }); eq(SD.UI.screen, 'board'); eq(SD.UI.boardSel, 3, 'back on the poster you rode');
     // a tap on another poster picks it and shows its details; a second tap on it rides
     G.draw(); const h0 = SD.UI.hits.find(h => h.i === 0), at0 = { x: h0.x + 5, y: h0.y + 5 };
     press({ tap: at0 }); eq(SD.UI.screen, 'board', 'first tap only picks'); eq(SD.UI.boardSel, 0); eq(G.state, 'title');
@@ -1406,6 +1406,84 @@ function stateHash(R) {
     G.finish(false); eq(G.lastResult.feud.k, 'settled'); G.draw(); eq(SD.Feud.live(), null);
     G.toTitle(); eq(SD.UI.titleItems()[ti].right, '1 ON BOOT HILL'); SD.Feud.open(); G.draw();
     clearFeud(); clearLedger(); G.toTitle();
+  });
+
+  /* ------------------------------------------------------------------ the dime novel */
+  await test('dime novel: reading a night back finds its moments and prints them as chapters, in order, without touching the game', () => {
+    const { rep } = recordRun({ secs: 150, seed: 31 });
+    const rng = SD.rng, bus = SD.bus.h;
+    const S = SD.Novel.read(rep), P = S.plan;
+    assert(SD.rng === rng && SD.bus.h === bus, 'the scan puts the rng and the bus back');
+    assert(S.done && P.chapters.length >= 1 && P.chapters.length <= SD.NOVEL.MAX, 'chapters ' + P.chapters.length);
+    P.chapters.forEach((c, i) => {
+      assert(c.from >= 0 && c.from <= c.at && c.at <= c.to && c.to <= rep.steps, 'chapter ' + i + ' inside the night');
+      if (i) assert(c.from >= P.chapters[i - 1].to + 30, 'chapters do not overlap');
+      eq(c.num, SD.NOVEL.ROMAN[i]); assert(c.title && c.sub, 'titled');
+    });
+    eq(new Set(P.chapters.map(c => c.title)).size, P.chapters.length, 'no title twice');
+    eq(JSON.stringify(SD.Novel.read(rep).plan), JSON.stringify(P), 'the same night prints the same novel');
+    // a made-up night: a spree, a stick, a boss, the nemesis, a close call, and dawn
+    const base = { steps: 20000, seed: 9, map: 'sundown', players: 1, result: { score: 1 } };
+    const kill = (s, o) => Object.assign({ k: 'kill', s, w: 3, c: 100, kind: 'outlaw' }, o || {});
+    const log = [kill(1000), kill(1030), kill(1060), kill(1100), kill(1150), { k: 'blast', s: 5000, n: 4, w: 4, c: 150 },
+      kill(9000, { boss: true, kind: 'reynolds', title: 'JIM REYNOLDS' }), { k: 'feud', s: 12000, call: '"SNAKE"', kind: 'bandit', w: 7, c: 300 },
+      kill(15100), kill(15200), { k: 'low', at: 15000, s: 15300, w: 8, c: 330 }];
+    const won = SD.Novel.plan({ rep: base, log, won: true, lastClear: 19000, kinds: { outlaw: 7 }, bosses: ['reynolds'] });
+    eq(won.chapters.map(c => c.k).join(), 'spree,boss,feud,dawn', 'the best four, in order, and the dawn always');
+    eq(won.chapters[3].sub, SD.MAPS.sundown.dawnLine); eq(won.chapters[3].at, 19000);
+    assert(/JIM REYNOLDS|BIGGER/.test(won.chapters[1].title), won.chapters[1].title);
+    eq(won.cover.villain, 'bandit', 'the nemesis is on the cover'); eq(won.cover.sub, 'THE RECKONING OF "SNAKE"'); assert(won.cover.feud);
+    const died = SD.Novel.plan({ rep: base, log: log.filter(x => x.k !== 'feud').concat([{ k: 'die', s: 19500, w: 9, c: 360 }]), dead: true, killer: 'sniper', kinds: {}, bosses: [] });
+    eq(died.chapters[died.chapters.length - 1].k, 'die'); assert(/^SHOT DEAD AT /.test(died.cover.sub), died.cover.sub);
+    eq(died.chapters[died.chapters.length - 1].to, 19560);
+    const quick = SD.Novel.plan({ rep: base, log: [kill(600), kill(620), kill(640), kill(650)], kinds: {}, bosses: [] });
+    eq(quick.chapters.length, 1); eq(quick.chapters[0].secs, 1);
+    if (/SECOND/.test(quick.chapters[0].title)) assert(/ONE SECOND$/.test(quick.chapters[0].title), quick.chapters[0].title);
+    eq(SD.Novel.plan({ rep: base, log: [kill(400), kill(450), kill(3000)], kinds: {}, bosses: [] }).chapters.map(c => c.k).join(), 'quick', 'a dull night still gets a page');
+    eq(SD.Novel.plan({ rep: base, log: [kill(3000)], kinds: {}, bosses: [] }).chapters.map(c => c.k).join(), 'first');
+    eq(SD.Novel.plan({ rep: base, log: [], kinds: {}, bosses: [] }).chapters.length, 0, 'nothing worth printing');
+  });
+
+  await test('dime novel live: the night is read as it is ridden, the end screen prints it, and every page draws', () => {
+    const G = SD.Game, bl = () => SD.blankInput(); G.init(); G.setPlayers(1); G.setMap('sundown');
+    SD.store.set('novel.no', 0); SD.Ghost.set(false); SD.store.set('feud', null);
+    const now = Date.now; Date.now = () => 1864000; try { G.start('story', {}); } finally { Date.now = now; }   // the same night every time
+    const B = makeBrain(SD, { seed: 4, skill: 0.8 });
+    for (let i = 0; i < 60 * 80 && G.state !== 'over'; i++) { if (G.state === 'shop') { B.shop(G.run); G.run.leaveShop(); G.state = 'play'; } G.stepFrame(SD.DT, B.think(G.run)); }
+    if (G.state === 'play') G.finish(false);
+    const L = G.lastNovel; assert(L && L.done, 'read as it was ridden');
+    const S = SD.Novel.read(G.lastReplay);
+    eq(JSON.stringify(L.log), JSON.stringify(S.log), 'the live reading and the replay agree');
+    eq(JSON.stringify(L.plan), JSON.stringify(S.plan));
+    const items = SD.UI.endItems(G), ni = items.findIndex(i => i.act === 'novel'); assert(ni > 0, 'DIME NOVEL on the end screen'); G.draw();
+    SD.UI.endSel = ni; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true }));
+    eq(G.state, 'replay'); const V = G.replay.reel; assert(V, 'a reel'); eq(V.phase, 'cover', 'ready at once'); assert(V.S === L, 'no second reading');
+    for (let i = 0; i < 30; i++) G.stepFrame(SD.DT, bl());
+    eq(V.no, 1, 'the first novel in the library'); G.draw();
+    assert(V.list.length, 'something worth printing');
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(V.phase, 'card'); G.draw();
+    let guard = 60 * 60;
+    while (V.phase === 'card' && guard--) G.stepFrame(SD.DT, bl());
+    eq(V.phase, 'play'); const P = G.replay.P; assert(P.R.steps >= V.list[0].from, 'skipped ahead to the chapter'); G.draw();
+    for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl());
+    G.draw();
+    // read on to the end, a press a page
+    guard = 60 * 600;
+    while (V.phase !== 'end' && guard--) G.stepFrame(SD.DT, Object.assign(bl(), { confirm: V.t > 0.6 }));
+    eq(V.phase, 'end'); G.draw();
+    for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl());
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(G.replay.reel.phase, 'cover', 'read it again'); assert(G.replay.reel.S === L); eq(G.replay.reel.no, 1, 'the same number');
+    G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(G.state, 'title');
+    // from the replays screen a saved night is read back first, a slice a frame
+    SD.UI.openReplays(G); SD.UI.repSel = 0; SD.UI.repAct = 1; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true }));
+    eq(G.state, 'replay'); eq(G.replay.reel.phase, 'scan'); G.draw();
+    guard = 60 * 60; while (G.replay.reel.phase === 'scan' && guard--) G.stepFrame(SD.DT, bl());
+    eq(G.replay.reel.phase, 'cover'); eq(G.replay.reel.no, 2, 'numbered when printed'); eq(SD.store.get('novel.no', 0), 2);
+    G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(SD.UI.screen, 'replays');
+    // every third demo on the title is a novel, and any key ends it
+    G.toTitle(); G.demoN = 2; G.idle = G.ATTRACT + 1; G.stepFrame(SD.DT, bl());
+    eq(G.state, 'replay'); assert(G.replay.attract && G.replay.reel, 'the demo is printed'); G.draw();
+    G.stepFrame(SD.DT, Object.assign(bl(), { any: true })); eq(G.state, 'title'); SD.Ghost.set(true);
   });
 
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));

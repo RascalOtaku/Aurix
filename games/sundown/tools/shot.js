@@ -53,6 +53,34 @@ async function main() {
     G.toTitle(); SD.Feud.open(); G.draw(); save('63-boot-hill');
     SD.store.set('feud', null); SD.store.set('feud.hill', []); G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
   };
+  // the dime novel: a night with bad blood in it, printed. The end screen, the cover, a chapter card, a chapter at its slow beat, the end
+  const novelShots = () => {
+    SD.store.set('feud', { name: 'AMOS "COLD SUPPER" STRAND', kind: 'bandit', rank: 2, kills: 2, traits: ['eye', 'grit'], map: 'sundown', born: Date.now() - 4e8 });
+    SD.store.set('novel.no', 6);
+    SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown');
+    G.start('story', {}); SD.input.mode = 'kb';
+    play(300, { god: true, until: R => R.feudDown && R.wave >= 6 });
+    play(8, { god: true });
+    G.finish(false); SD.UI.endSel = SD.UI.endItems(G).findIndex(i => i.act === 'novel'); G.t = 40; G.draw(); save('64-novel-end-screen');
+    G.novel(G.lastReplay, { from: 'end' }); const V = G.replay.reel, bl = () => SD.blankInput();
+    for (let i = 0; i < 30; i++) G.stepFrame(SD.DT, bl());
+    G.draw(); save('65-novel-cover');
+    const want = V.list.findIndex(c => c.k === 'feud' || c.k === 'boss'), ci = want >= 0 ? want : 0;
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true }));
+    while (V.ci < ci) { V.ci++; }
+    for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl());
+    G.draw(); save('66-novel-chapter-card');
+    let guard = 60 * 60; while (V.phase === 'card' && guard--) G.stepFrame(SD.DT, bl());
+    const ch = V.list[V.ci]; guard = 60 * 30;
+    while (V.phase === 'play' && G.replay.P.R.steps < ch.at - 4 && guard--) G.stepFrame(SD.DT, bl());
+    for (let i = 0; i < 6; i++) G.stepFrame(SD.DT, bl());
+    G.draw(); save('67-novel-the-beat');
+    V.ci = V.list.length - 1; V.phase = 'card'; V.t = 0; guard = 60 * 60;
+    while (V.phase !== 'end' && guard--) G.stepFrame(SD.DT, Object.assign(bl(), { confirm: V.t > 0.6 }));
+    G.draw(); save('68-novel-the-end');
+    SD.store.set('feud', null); SD.store.set('feud.hill', []); G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
+  };
+  if (args.includes('--novel')) { novelShots(); return; }
   if (args.includes('--feud')) { feudShots(); return; }
   G.t = 40; G.draw(); save('01-title');
 
@@ -228,6 +256,7 @@ async function main() {
   play(60, { god: true, until: R => R.boss && R.phaseT > 4 && Math.abs(R.boss.x - R.p.x) < 260 && Math.abs(R.boss.y - R.p.y) < 140 }); G.draw(); save('56-rail-revenant');
   G.toTitle(); G.setMap('sundown'); SD.Ghost.set(true);
   feudShots();
+  novelShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
