@@ -88,7 +88,7 @@ SD.Ledger = {
   // the night being played right now, live; anything else (a replay, the title backdrop, a test sim) is ignored
   live() {
     const G = SD.Game, R = G && G.run;
-    if (!R || !R.rec || G.replay || (G.state !== 'play' && G.state !== 'shop')) return null;
+    if (!R || !R.rec || G.replay || G.quiet || (G.state !== 'play' && G.state !== 'shop')) return null;   // quiet: the ghost is stepping
     if (!this.T || this.T.R !== R) this.T = { R, hurt: false, whiskey: false, gun: false, focusKills: 0, kills: 0, got: [] };
     return R;
   },

@@ -545,6 +545,7 @@ SD.UI = {
   pauseItems() {
     const v = SD.audio.vol, pct = x => Math.round(x * 100) + '%';
     return [{ label: 'RESUME', act: 'resume' }, { label: 'MUSIC', act: 'music', right: '< ' + pct(v.music) + ' >' }, { label: 'SOUND', act: 'sfx', right: '< ' + pct(v.sfx) + ' >' },
+      { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' },
       { label: 'RESTART RUN', act: 'restart' }, { label: 'QUIT TO TITLE', act: 'quit' }];
   },
   updatePause(G, inp) {
@@ -560,6 +561,7 @@ SD.UI = {
     const a = items[go].act; SD.audio.play('select');
     if (a === 'resume') G.state = 'play';
     else if (a === 'music' || a === 'sfx') vol(a === 'music' ? 'music' : 'sfx', SD.audio.vol[a === 'music' ? 'music' : 'sfx'] >= 1 ? -1 : 0.1);
+    else if (a === 'ghost') SD.Ghost.set(!SD.Ghost.on());   // off hides it now; on brings it back if this night has one
     else if (a === 'restart') G.start(G.mode);
     else if (a === 'quit') G.toTitle();
   },
@@ -567,9 +569,9 @@ SD.UI = {
     const R = SD.R; this.hits = [];
     this.shade(0.6);
     R.text('PAUSED', SD.W / 2, 92, { align: 'center', scale: 2, color: 'y' });
-    R.panel(SD.W / 2 - 110, 124, 220, 96, { corner: '#ffd166' });
+    R.panel(SD.W / 2 - 110, 124, 220, 113, { corner: '#ffd166' });
     this.list(this.pauseItems(), this.pauseSel, SD.W / 2 - 94, 134, { w: 196, lh: 17 });
-    R.text(SD.TIPS[(SD.Game.run.wave + 2) % SD.TIPS.length], SD.W / 2, 240, { align: 'center', color: 'd' });
+    R.text(SD.TIPS[(SD.Game.run.wave + 2) % SD.TIPS.length], SD.W / 2, 250, { align: 'center', color: 'd' });
   },
 
   /* ------------------------------------------------------------------ the Last Chance Saloon */
@@ -753,6 +755,7 @@ SD.UI = {
     R.text(SD.fmtMoney(p.money), SD.W - 8, 6, { align: 'right', scale: 2, color: 'y' });
     R.text(String(Run.score), SD.W - 8, 27, { align: 'right', color: 'w' });
     if (Run.combo >= 2) { const m = 1 + Math.min(4, Math.floor(Run.combo / 5) * 0.5); R.text('x' + Run.combo + ' COMBO' + (m > 1 ? '  ' + m + 'X' : ''), SD.W - 8, 39, { align: 'right', color: Run.combo >= 10 ? 'm' : 'o', alpha: Math.min(1, Run.comboT) }); }
+    if (G.ghost && G.state !== 'replay' && SD.Ghost.on()) { const L = SD.Ghost.label(G.ghost, Run); R.text(L.text, SD.W - 8, 51, { align: 'right', color: L.color, alpha: 0.85 }); }
     // boss bar
     const b = Run.boss;
     if (b && !b.dead) {

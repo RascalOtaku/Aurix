@@ -908,6 +908,45 @@ function stateHash(R) {
     G.toTitle(); clearLedger();
   });
 
+  await test('the ghost of your best rides the daily alongside you, step for step, and never changes your night', async () => {
+    const E = await H.create(), S = E.SD, G = S.Game;   // a fresh town: no bests kept from the other tests
+    G.init(); G.setPlayers(1); G.setMap('sundown');
+    const ride = (frames, each) => {
+      const B = makeBrain(S, { seed: 9, skill: 1 });
+      for (let i = 0; i < frames; i++) {
+        if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); }
+        G.stepFrame(S.DT, B.think(G.run)); if (each) each(i);
+      }
+    };
+    G.start('daily', {}); eq(G.ghost, null, 'no best yet, no ghost');
+    ride(60 * 45); eq(G.state, 'play', 'the bot lives through it'); const first = { steps: G.run.steps, score: G.run.score, kills: G.run.kills, x: G.run.p.x, y: G.run.p.y, hash: S.Replay.stateHash(G.run) };
+    assert(first.score > 0, 'the bot scored'); G.finish(false); assert(G.lastResult.newBest, 'a best was kept');
+    G.start('daily', {}); const g = G.ghost; assert(g && g.same, 'the daily has a ghost in the same town'); eq(g.best, first.score);
+    let apart = 0;
+    ride(60 * 45, () => { if (g.P.R.steps !== G.run.steps || g.P.R.score !== G.run.score || g.P.R.p.x !== G.run.p.x) apart++; });
+    eq(apart, 0, 'the same inputs: the ghost keeps exact pace');
+    eq(G.run.steps, first.steps); eq(G.run.score, first.score); eq(S.Replay.stateHash(G.run), first.hash, 'the ghost changed nothing in the live night');
+    const L = S.Ghost.label(g, G.run); eq(L.text, 'VS BEST +0'); G.draw();
+    // its events were silent: lifetime kills count each live night once
+    G.finish(false); eq(S.Ledger.stats().kills, first.kills * 2, 'the ghost wrote nothing in the ledger');
+    assert(S.Replay.verify(JSON.parse(JSON.stringify(G.lastReplay))).verified, 'a night raced against a ghost still verifies');
+    // the pause menu switches it off; the next night has none
+    G.start('daily', {}); assert(G.ghost); ride(30);
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'pause');
+    S.UI.pauseSel = S.UI.pauseItems().findIndex(i => i.act === 'ghost'); G.draw();
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(S.Ghost.on(), false); eq(S.UI.pauseItems()[S.UI.pauseSel].right, 'OFF'); G.draw();
+    G.start('daily', {}); eq(G.ghost, null, 'off: no ghost');
+    S.Ghost.set(true);
+    // another seed: the pace is raced, but no gunslinger is drawn
+    G.start('story', {}); ride(60 * 5); G.run.score = 900; G.finish(false);
+    G.start('story', {}); const h = G.ghost; assert(h, 'a story best has a ghost'); eq(h.same, h.rep.seed === G.run.seed); ride(60 * 3); G.draw();
+    assert(/VS BEST|BEST/.test(S.Ghost.label(h, G.run).text));
+    // a broken best is no ghost, and the night still starts
+    const key = G.scoreKey(G.run); S.store.setRaw('replay.best.' + key, '{"fmt":"sundown-replay","st":[1]}');
+    G.start('story', {}); eq(G.ghost, null); eq(G.state, 'play');
+    G.toTitle(); eq(G.ghost, null);
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);

@@ -145,6 +145,12 @@ async function main() {
   G.run.score = 18450; G.run.bestCombo = 41; G.finish(false); G.draw(); save('32-end-ledger');
   G.toTitle();
 
+  // the ghost of your best: ride the daily once, then again with last time's gunslinger beside you
+  SD.Ledger.wear(null); G.start('daily', {}); play(90, { god: true }); G.finish(false);
+  G.start('daily', {}); play(60, { god: true, until: R => G.ghost && R.steps > 60 * 18 && Math.hypot(G.ghost.P.R.p.x - R.p.x, G.ghost.P.R.p.y - R.p.y) > 50 && Math.hypot(G.ghost.P.R.p.x - R.p.x, G.ghost.P.R.p.y - R.p.y) < 160 && G.ghost.P.R.p.y - SD.R.cam.y > 150 && G.ghost.P.R.p.y - SD.R.cam.y < 320 && G.ghost.P.R.p.x - SD.R.cam.x > 80 && G.ghost.P.R.p.x - SD.R.cam.x < 540 });
+  SD.input.mode = 'pad'; G.draw(); save('33-daily-ghost');
+  G.toTitle();
+
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
     G.start('story'); const b2 = makeBrain(SD, { seed: 3 }); SD.input.mode = 'pad'; // no mouse crosshair: the bot aims with a stick

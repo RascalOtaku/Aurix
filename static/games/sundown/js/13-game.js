@@ -7,7 +7,7 @@ SD.Game = {
   banner: null, later: [], pending: null, quiet: false,
   cx: 0, cy: 0, hurtV: 0, focusV: 0, riftV: 0, whiteout: 0,
   mode: 'story', daily: null, lastResult: null, mapId: 'sundown', players: 1, opts: {}, custom: { base: 'story', mut: [] },
-  replay: null, lastReplay: null, idle: 0, demoN: 0,
+  replay: null, lastReplay: null, idle: 0, demoN: 0, ghost: null,
   _throttle: {},
 
   init() {
@@ -41,12 +41,15 @@ SD.Game = {
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
     SD.bus.emit('phase', this.run.phase, this.run);
+    // the ghost of your best night under the same key, raced step for step (made after the live run, which it never disturbs)
+    this.ghost = SD.Ghost && SD.Ghost.on() ? SD.Ghost.make(this.run, this.scoreKey(this.run)) : null;
     const p = this.run.p; this.cx = p.x + (this.players > 1 ? 13 : 0); this.cy = p.y;
     this.hurtV = 0; this.whiteout = 0; this.lastResult = null;
     this.state = 'play';
     SD.UI.onStart && SD.UI.onStart(this);
   },
   toTitle() {
+    this.ghost = null;
     this.quiet = true; SD.input.coop = false; this.replay = null; this.idle = 0; this.hurtV = this.whiteout = this.focusV = 0;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
     this.quiet = false;
@@ -94,7 +97,7 @@ SD.Game = {
     let P; try { P = SD.Replay.player(rep); } catch (e) { SD.UI.toast && SD.UI.toast(e.message, 'r'); return false; }
     this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.quiet = false; this.hurtV = 0; this.whiteout = 0;
     this.replay = { P, rep, speed: 1, paused: false, attract: !!o.attract, from: o.from || 'title', acc: 0, endT: 0, shopsSeen: 0, skipTo: 0 };
-    this.run = P.R; this.mode = rep.mode; SD.input.coop = false;
+    this.run = P.R; this.mode = rep.mode; SD.input.coop = false; this.ghost = null;
     SD.bus.emit('phase', P.R.phase, P.R);
     const p = P.R.p; this.cx = p.x; this.cy = p.y;
     this.state = 'replay';
@@ -162,7 +165,7 @@ SD.Game = {
         if (inp2 && G.carry2) inp2 = G.mergePresses(G.carry2, inp2);
         G.acc += dt; let first = true, n = 0;
         // stop the moment a step opens the saloon: a step taken after it would be stamped past the visit and break the replay
-        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
+        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); if (G.ghost) SD.Ghost.sync(G.ghost, G.run); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
         G.carry = n === 0 ? inp : null; G.carry2 = n === 0 ? inp2 : null;
         if (n >= 6) G.acc = 0;
       }
@@ -529,6 +532,16 @@ SD.Game = {
   queuePlayer(R) {
     if (this.state === 'title') return;
     for (const q of R.players) this.queueGunslinger(R, q);
+    // the ghost's gunslinger, where you rode the same town last time (only when it is the same town)
+    const g = this.ghost;
+    if (g && g.same && this.state !== 'replay' && !g.P.done && SD.Ghost.on()) for (const q of g.P.R.players) {
+      if (q.down) continue;
+      const moving = q.moving, name = moving ? 'Prospector' : 'ProspectorIdle', col = moving ? Math.floor(q.walk) % 8 : Math.floor(this.t * 5) % 4;
+      SD.R.sprite(name, q.dir, col, q.x, q.y, { alpha: 0.45, hue: ['#bfefff', 0.9], sortBias: -1 });
+      const x = q.x, y = q.y, Rr = SD.R; // a pale ring and a tag, so the ghost reads as a ghost and not a stranger
+      Rr.push(y - 0.6, () => { const c = Rr.g; c.globalAlpha = 0.35; c.strokeStyle = '#bfefff'; c.lineWidth = 1; c.beginPath(); c.ellipse(x + Rr.ox(), y + Rr.oy(), 11, 4, 0, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1; });
+      Rr.push(y + 0.4, () => Rr.text('BEST', x - Rr.cam.x, y - 50 - Rr.cam.y, { align: 'center', color: 'c', alpha: 0.6 }));
+    }
   },
   PCOL: ['#ffd166', '#3ff0ff'],
   queueGunslinger(R, p) {
