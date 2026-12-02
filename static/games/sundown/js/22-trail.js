@@ -85,10 +85,20 @@ SD.Trail = {
   clear() { SD.store.del(this.KEY); },
   // a trail you can still ride: one in progress, not one that has ended
   live() { const T = this.cur(); return T && !T.done ? T : null; },
-  begin(np, seed) {
-    const T = { v: 1, seed: (seed != null ? seed : Date.now() & 0x7fffffff) >>> 0, np: np === 2 ? 2 : 1, leg: 0, picks: [], boons: [], carry: null,
-      score: 0, scores: [], kills: 0, maps: [], offer: null, got: null, done: false, dead: false };
+  // extra: { daily, practice } for a day's trail (see 27-almanac.js)
+  begin(np, seed, extra) {
+    const T = Object.assign({ v: 1, seed: (seed != null ? seed : Date.now() & 0x7fffffff) >>> 0, np: np === 2 ? 2 : 1, leg: 0, picks: [], boons: [], carry: null,
+      score: 0, scores: [], kills: 0, maps: [], offer: null, got: null, done: false, dead: false }, extra || {});
     return this.save(T);
+  },
+  // a trail of your own waits here while you ride a day's trail, and comes back when that one is over
+  PARK: 'trail.parked',
+  park(T) { SD.store.set(this.PARK, T); },
+  parked() { const T = SD.store.get(this.PARK, null); return T && typeof T === 'object' && T.v === 1 && !T.done ? T : null; },
+  unpark() {
+    const P = this.parked(); if (!P) return false;
+    if (this.live()) return false;
+    SD.store.del(this.PARK); this.save(P); return true;
   },
   bestKey(np) { return 'best.trail' + (np === 2 ? '.posse' : ''); },
   // the options for SD.Run that ride fork j of the trail's next leg

@@ -80,6 +80,23 @@ title card, letterboxed, with a slow beat on the shot that mattered. The night y
 it happens, so its novel is ready at once; a saved one is read back first. Every third demo on the
 title is printed too.
 
+**The Daily and the almanac.** THE DAILY on the title opens a page for today: today's town (the Daily
+Ride under the day's ill wind, in any of the towns) and today's trail, a Long Trail on the day's own map
+of forks, the same for everyone who rides it. Only the first trail you finish on a day goes in the
+almanac; ride it again and it is practice. A trail you were already riding is parked while you ride
+today's and waits for you at camp afterwards. The almanac keeps a season of days on a calendar (a square
+for the town, a coloured bar a leg for the trail), counts how many days running you have ridden, and
+SEND THE WIRE writes the day up as a telegram, a coloured square a leg, ready to paste anywhere:
+
+```
+SUNDOWN TELEGRAPH  //  THE DAILY  //  2026-12-02
+TODAY'S TOWN: SUNDOWN 5285, SHOT DEAD ON WAVE 3 STOP
+TODAY'S TRAIL: 🟪🟦💀⬛⬛ 4690, SHOT DEAD ON LEG 3 STOP
+9 DAYS RUNNING STOP
+```
+
+The wire goes to the clipboard and nowhere else; you send it.
+
 **The ghost of your best.** Ride a town you have a best night on, under the same rules, and that night
 rides with you: a pale gunslinger marked BEST, step for step where you went last time, and a line under
 your score that says how far ahead or behind you are (VS BEST +280). It is your saved best replay,
@@ -143,7 +160,7 @@ It needs Python 3 and Pillow. Without it the game still runs and draws coloured 
   and shield enforcers, which block everything from the front until they lower the shield to shoot. Flank them, use
   dynamite, or put a rail round through the shield.
 - **The Last Chance Saloon** between waves: whiskey, dynamite, two frontier guns, six upgrades, and after midnight two guns from 2089.
-- **Modes:** Story (survive to dawn), Endless (waves keep coming and scaling), Daily Ride (everyone gets the same town, waves and ill wind for the day; your best is saved per day), the Bounty Board and Custom Night. Each map keeps its own best scores.
+- **Modes:** Story (survive to dawn), Endless (waves keep coming and scaling), Daily Ride (everyone gets the same town, waves and ill wind for the day; your best is saved per day) and today's trail, both under THE DAILY, the Bounty Board and Custom Night. Each map keeps its own best scores.
 
 **The rules** (all in `SD.MUTATORS`, `js/18-bounty.js`; the number is the score multiplier):
 
@@ -234,6 +251,7 @@ static/games/sundown/
   js/24-rail.js     Act IV, the Iron Horse: the train, the tunnels, the lost cars and the country going by
   js/25-feud.js     bad blood: the outlaw who shot you dead, his name, his tricks, his poster and Boot Hill
   js/26-novel.js    the dime novel: reads a night for its moments and prints them as chapters
+  js/27-almanac.js  the Daily: today's town and trail, the almanac calendar, the streak and the wire
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
@@ -258,7 +276,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 79 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 82 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse

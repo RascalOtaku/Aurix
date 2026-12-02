@@ -765,7 +765,7 @@ function stateHash(R) {
     const k = SD.dailySeed().key; eq(SD.dailyMut(k).join(), SD.dailyMut(k).join()); assert(SD.MUTATORS[SD.dailyMut(k)[0]]);
     const winds = new Set(); for (let d = 1; d <= 60; d++) winds.add(SD.dailyMut(20270100 + d)[0]); assert(winds.size >= 5, 'the wind changes: ' + winds.size);
     const G = SD.Game; G.setPlayers(1); G.toTitle(); G.start('daily', {}); eq(G.run.mut.join(), SD.dailyMut(k).join()); eq(G.run.mode, 'daily');
-    G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'daily'); G.draw();
+    G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'almanac'); G.draw();
   });
 
   await test('the board and the custom night: pick, locked posters, ride, ride again, toggle rules, and every screen draws', () => {
@@ -1166,8 +1166,10 @@ function stateHash(R) {
     G.init(); G.setPlayers(1); G.setMap('sundown');
     // the title offers it
     const ti = S.UI.titleItems().findIndex(i => i.act === 'trail'); assert(ti >= 0); eq(S.UI.titleItems()[ti].right, 'FIVE LEGS, THREE TOWNS');
-    S.UI.sel = ti; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'camp', 'the trail opens at camp'); G.draw();
-    const T = S.Trail.live(); assert(T && T.leg === 0);
+    const now = Date.now; Date.now = () => 1864000;   // the same map of forks every time: a greedy rider does not reach every town on every map
+    try { S.UI.sel = ti; G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); } finally { Date.now = now; }
+    eq(G.state, 'camp', 'the trail opens at camp'); G.draw();
+    const T = S.Trail.live(); assert(T && T.leg === 0); eq(T.seed, 1864000, 'the pinned trail');
     // keep the rider standing inside the sim itself, so a leg plays back the same way it was ridden
     const step0 = S.Run.prototype.step; S.Run.prototype.step = function (a, b) { if (this.mode === 'trail') for (const q of this.players) if (!q.down) q.hp = Math.max(q.hp, 60); return step0.call(this, a, b); };
     const B = makeBrain(S, { seed: 4, skill: 1 }), reps = [], seen = new Set();
@@ -1499,6 +1501,95 @@ function stateHash(R) {
     G.toTitle(); G.demoN = 2; G.idle = G.ATTRACT + 1; G.stepFrame(SD.DT, bl());
     eq(G.state, 'replay'); assert(G.replay.attract && G.replay.reel, 'the demo is printed'); G.draw();
     G.stepFrame(SD.DT, Object.assign(bl(), { any: true })); eq(G.state, 'title'); SD.Ghost.set(true);
+  });
+
+  await test('the almanac: a page a day, the streak, the wire, and the day kept for a season', () => {
+    const A = SD.Almanac; SD.store.set('almanac', null);
+    eq(A.date(20261202).getDate(), 2); eq(A.shift(20261201, -1), 20261130); eq(A.shift(20261231, 1), 20270101); eq(A.shift(20240301, -1), 20240229);
+    assert(A.trailSeed(20261202) !== SD.dailySeed(A.date(20261202)).seed, "a day's trail is not its town");
+    const R = { mapId: 'sundown', score: 900, wave: 6, np: 1 };
+    A.rode(20261130, R, false); A.rode(20261130, Object.assign({}, R, { score: 400, wave: 9 }), true);
+    let d = A.day(20261130); eq(d.town.sundown.s, 900, 'the best ride'); eq(d.town.sundown.w, 9); eq(d.town.sundown.won, true); eq(d.rides, 2);
+    eq(A.streak(20261130), 1); eq(A.streak(20261201), 1, 'today still open: the streak runs to yesterday'); eq(A.streak(20261202), 0, 'a day missed');
+    A.rode(20261201, R, false); A.rode(20261129, R, false); eq(A.streak(20261201), 3);
+    // a trail: the first one finished is the one that counts
+    const seed = A.trailSeed(20261201), T = { v: 1, seed, daily: 20261201, np: 1, picks: [0, 1, 2], score: 3100, dead: true };
+    A.trailed(T); d = A.day(20261201); eq(d.trail.s, 3100); eq(d.trail.legs.length, 3); eq(d.trail.legs[2].dead, true); eq(d.trail.legs[0].dead, false);
+    eq(d.trail.legs[1].map, SD.Trail.route(seed)[1][1].map, 'each leg remembers its town');
+    A.trailed(Object.assign({}, T, { practice: true, score: 9000, dead: false, picks: [0, 1, 2, 1, 0] })); d = A.day(20261201);
+    eq(d.trail.s, 3100, 'practice does not count'); eq(d.trailBest, 9000); eq(d.trails, 2);
+    eq(A.trailed({ seed, np: 1, picks: [] }), null, 'only a day\'s trail');
+    // the wire
+    const w = A.wire(20261201), L = w.split('\n');
+    assert(/^SUNDOWN TELEGRAPH  \/\/  THE DAILY  \/\/  2026-12-01$/.test(L[0]), L[0]);
+    assert(/^TODAY'S TOWN: SUNDOWN 900, SHOT DEAD ON WAVE 6 STOP$/.test(L[1]), L[1]);
+    assert(/SHOT DEAD ON LEG 3 STOP$/.test(L[2]) && L[2].indexOf('\u{1F480}') > 0 && (L[2].match(/⬛/gu) || []).length === 2, L[2]);
+    eq(L[3], '3 DAYS RUNNING STOP');
+    const won = A.wire(20261130); assert(/SAW THE DAWN/.test(won) && /TRAIL: NOT RIDDEN/.test(won), won);
+    A.trailed({ seed, daily: 20261129, np: 2, picks: [0, 0, 0, 0, 0], score: 50, dead: false });
+    assert(/\u{1F305} 50, RIDDEN TO DAWN \(POSSE\) STOP/u.test(A.wire(20261129)), A.wire(20261129));
+    eq(A.wire(20250101).split('\n')[3], 'FIRST DAY ON THE BOOKS STOP');
+    eq(A.send(20261201), w, 'sent as written');
+    // a season, no more
+    for (let i = 0; i < SD.ALMANAC.KEEP + 10; i++) A.rode(A.shift(20260101, i), R, false);
+    eq(Object.keys(A.book().days).length, SD.ALMANAC.KEEP); eq(A.day(20260101), null, 'the oldest page goes'); assert(A.day(A.shift(20260101, SD.ALMANAC.KEEP + 9)));
+    SD.store.set('almanac', { v: 9 }); eq(Object.keys(A.book().days).length, 0, 'a book it cannot read starts over');
+  });
+
+  await test("today's trail: same forks for everyone, your own trail parked and given back, practice after the first", () => {
+    const G = SD.Game, A = SD.Almanac, key = A.today(); G.init(); G.setPlayers(1); SD.store.set('almanac', null); SD.Trail.clear(); SD.store.del(SD.Trail.PARK);
+    G.newTrail(); const own = SD.Trail.live(); assert(own && !own.daily);
+    G.dailyTrail(); let T = SD.Trail.live(); eq(T.daily, key); eq(T.seed, A.trailSeed(key)); eq(!!T.practice, false); eq(G.state, 'camp'); G.draw();
+    eq(SD.Trail.parked().seed, own.seed, 'your own trail waits');
+    G.dailyTrail(); eq(SD.Trail.live().seed, T.seed, 'the same trail, picked up again');
+    // ride a leg and fall: it goes in the almanac
+    G.start('trail', { fork: 1 }); eq(G.run.mode, 'trail'); G.finish(false);
+    eq(G.lastResult.trail.daily, key); eq(G.lastResult.trail.practice, false); G.draw();
+    let d = A.day(key); assert(d && d.trail, 'in the almanac'); eq(d.trail.legs.length, 1); eq(d.trail.legs[0].dead, true); eq(d.trail.picks.join(), '1');
+    // NEW TRAIL on the end screen hands your own back first
+    const it = SD.UI.endItems(G); SD.UI.endSel = it.findIndex(i => i.act === 'again'); G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { confirm: true }));
+    eq(G.state, 'camp'); T = SD.Trail.live(); assert(T && T.seed === own.seed, 'your own trail is back'); eq(SD.Trail.parked(), null);
+    G.toTitle(); G.dailyTrail(); T = SD.Trail.live(); eq(T.practice, true, 'the second is practice'); G.draw();
+    // leave it at camp: practice changes nothing
+    SD.Almanac.trailed(T, true); d = A.day(key); eq(d.trail.legs.length, 1); eq(d.trails, 2);
+    SD.Trail.clear(); G.toTitle(); eq(SD.Trail.live().seed, own.seed);
+    // a trail from another day is left behind, and counted as left
+    SD.Trail.begin(1, A.trailSeed(20200101), { daily: 20200101 }); SD.store.del(SD.Trail.PARK);
+    G.dailyTrail(); d = A.day(20200101); assert(d && d.trail && d.trail.left, 'left at camp'); eq(SD.Trail.live().daily, key);
+    SD.Trail.clear(); SD.store.del(SD.Trail.PARK); G.toTitle();
+  });
+
+  await test('the daily screen: from the title, today\'s town and trail, the wire, the calendar, and every page draws', () => {
+    const G = SD.Game, A = SD.Almanac, U = SD.UI, bl = () => SD.blankInput(), press = o => G.stepFrame(SD.DT, Object.assign(bl(), o)), key = A.today();
+    G.init(); G.setPlayers(1); G.setMap('sundown'); SD.store.set('almanac', null); SD.Trail.clear(); SD.store.del(SD.Trail.PARK); SD.Ghost.set(false);
+    const ti = U.titleItems(), ai = ti.findIndex(i => i.act === 'almanac'); assert(ai >= 0); eq(ti.findIndex(i => i.act === 'daily'), -1, 'one way in');
+    eq(ti.length, 14, 'the title is no longer');
+    U.sel = ai; press({ confirm: true }); eq(U.screen, 'almanac'); G.draw();
+    eq(A.items(G).length, 4); eq(A.items(G)[1].right, 'NOT RIDDEN');
+    // the wire waits for something to say
+    U.almSel = 2; press({ confirm: true }); eq(U.almWire, null); G.draw();
+    // the town picker turns with left and right, and the month pages back no further than a season
+    U.almSel = 0; press({ right: true }); assert(G.mapId !== 'sundown', 'another town'); press({ left: true }); eq(G.mapId, 'sundown');
+    U.almSel = 3; press({ right: true }); eq(U.almMonth, 0, 'not into the future');
+    for (let i = 0; i < 6; i++) press({ left: true });
+    eq(U.almMonth, -SD.ALMANAC.BACK); G.draw(); U.almMonth = 0;
+    // ride today's town from here
+    U.almSel = 0; press({ confirm: true }); eq(G.state, 'play'); eq(G.run.mode, 'daily'); G.run.score = 321; G.finish(false);
+    eq(A.day(key).town.sundown.s, 321); G.toTitle(); A.open(); G.draw();
+    eq(A.items(G)[0].right, 'BEST 321'); eq(A.streak(), 1);
+    // the wire now has something to say
+    U.almSel = 2; press({ confirm: true }); assert(U.almWire && /321/.test(U.almWire.text), 'the wire is up'); G.draw();
+    assert(/NO CLIPBOARD/.test(U.msg.text), 'no clipboard in node');
+    press({ confirm: true }); eq(U.almWire, null, 'folded up'); eq(U.screen, 'almanac');
+    // today's trail from here
+    U.almSel = 1; press({ confirm: true }); eq(G.state, 'camp'); eq(SD.Trail.live().daily, key); G.draw();
+    G.toTitle(); A.open(); assert(/^LEG 1\/5$/.test(A.items(G)[1].right), A.items(G)[1].right); G.draw();
+    // a day on the calendar, picked by the mouse
+    const cell = U.hits.find(h => h.i === 500 + key); assert(cell, "today's square");
+    SD.input.mouse.x = cell.x + 2; SD.input.mouse.y = cell.y + 2; SD.input.mouse.down = true; press({}); SD.input.mouse.down = false; press({});
+    eq(U.almDay, key); G.draw();
+    press({ back: true }); eq(U.screen, 'title'); SD.Trail.clear(); SD.Ghost.set(true);
+    const tl = U.titleItems()[ai]; assert(/TODAY 321/.test(tl.right), tl.right);
   });
 
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
