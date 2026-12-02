@@ -1272,12 +1272,12 @@ function stateHash(R) {
     G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'title'); eq(S.UI.screen, 'duels'); eq(S.Duel.beaten(), 1);
     // two players: the friend row, two sights, and nothing written to the ladder
     G.stepFrame(S.DT, Object.assign(S.blankInput(), { back: true })); G.setPlayers(2); eq(S.UI.titleItems()[ti].right, 'DUEL A FRIEND');
-    S.UI.sel = ti; G.stepFrame(S.DT, conf()); eq(S.Duel.rows(G).length, 9); S.UI.duelSel = 8; G.draw(); G.stepFrame(S.DT, conf()); eq(G.state, 'duel'); eq(G.duel.np, 2);
+    S.UI.sel = ti; G.stepFrame(S.DT, conf()); eq(S.Duel.rows(G).length, 10); S.UI.duelSel = 9; G.draw(); G.stepFrame(S.DT, conf()); eq(G.state, 'duel'); eq(G.duel.np, 2);
     n = 0; while (G.duel.phase !== 'over' && n++ < 60 * 60) { G.stepFrame(S.DT, duelBot(S, G.duel, 0, 0.3), duelBot(S, G.duel, 1, 0.25)); if (n % 15 === 0) G.draw(); }
     assert(G.duel.done); assert(!G.duel.won, 'the quicker friend on the pad wins'); eq(S.Duel.beaten(), 1); G.draw();
     for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
     G.stepFrame(S.DT, conf()); eq(G.state, 'duel', 'a friend can go again at once'); eq(G.duel.round, 0); eq(G.duel.np, 2);
-    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'title'); eq(S.UI.duelSel, 8, 'walking off a friend duel keeps the friend row picked');
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'title'); eq(S.UI.duelSel, 9, 'walking off a friend duel keeps the friend row picked');
     // a zero-millisecond record from an old save is no record
     S.store.set('duel.draw', 0); eq(S.Duel.bestDraw(), null); S.store.set('duel.draw', 231); eq(S.Duel.bestDraw(), 231); S.store.set('duel.draw', 0);
     // shot down by a rival: ENTER goes straight back into the same street
@@ -1604,6 +1604,67 @@ function stateHash(R) {
     eq(U.almDay, key); G.draw();
     press({ back: true }); eq(U.screen, 'title'); SD.Trail.clear(); SD.Ghost.set(true);
     const tl = U.titleItems()[ai]; assert(/TODAY 321/.test(tl.right), tl.right);
+  });
+
+  await test('your shadow: it watches you draw, steps out after six, duels the way you do, and keeps learning', () => {
+    const S = SD, G = S.Game; G.init(); G.setPlayers(1); S.store.del('duel.self'); S.store.del('ledger.feats');
+    assert(!S.Shadow.ready() && !S.Duel.open('shadow')); eq(S.Shadow.left(), 6);
+    eq(S.Duel.rows({ players: 1 }).map(r => r.id).slice(-1)[0], 'shadow', 'the last row on the ladder, and no poster');
+    eq(S.Duel.row('shadow'), S.DUELISTS.length);
+    // locked: a toast, and the ladder still draws with it picked
+    G.toTitle(); S.UI.openDuels('shadow'); eq(S.UI.duelSel, S.DUELISTS.length); G.draw();
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'title'); assert(/DRAW 6 MORE TIMES/.test(S.UI.msg.text));
+    // stand in duels until it has seen six draws: it learns your reaction, not the rival's
+    const ride = (opp, seed, react, self) => { const D = S.Duel.make({ opp, seed, self }); for (let k = 0; k < 60 * 60 && !D.done; k++) S.Duel.step(D, duelBot(S, D, 0, react)); return D; };
+    let seed = 1, out = {};
+    while (!S.Shadow.ready() && seed < 30) out = S.Duel.record(ride('pike', seed++, 0.3));
+    assert(S.Shadow.ready(), 'six draws and it knows you'); assert(out.shadow, 'the duel that taught it enough says so');
+    const P = S.Shadow.self(); assert(P.d.length >= 6 && P.d.every(ms => ms >= 300 && ms <= 340), 'it kept your draws: ' + P.d);
+    eq(S.Shadow.seen(), P.d.length);
+    // it remembers only the last forty, but it counts every one
+    { const big = Object.assign(S.Shadow.blank(), { d: Array(40).fill(300), a: Array(40).fill(400), seen: 57 });
+      S.store.set('duel.self', big); const k = S.Shadow.learn(ride('pike', 1, 0.3)); assert(k > 0);
+      eq(S.Shadow.self().d.length, 40); eq(S.Shadow.seen(), 57 + k); assert(S.Shadow.duelist().line.includes('DRAW ' + (57 + k) + ' TIMES'));
+      S.store.set('duel.self', P); }
+    assert(P.a.length > 0 && P.s >= P.h && P.h > 0 && P.r > 0);
+    assert(S.Duel.open('shadow'));
+    // it draws like you: same seed, same duel, and its iron comes up when yours did
+    const A = ride('shadow', 7, 0.3), B = ride('shadow', 7, 0.3);
+    eq(JSON.stringify(A.rounds), JSON.stringify(B.rounds), 'the same seed, the same shadow, the same duel');
+    for (const R of A.rounds) if (R.draw[1] != null) assert(R.draw[1] > 0.27 && R.draw[1] < 0.37, 'its draw is one of yours: ' + R.draw[1]);
+    // the duel keeps the shadow it started with, whatever is learned meanwhile
+    const D0 = S.Duel.make({ opp: 'shadow', seed: 3 }), before = JSON.stringify(D0.shadow);
+    S.Duel.record(ride('pike', 99, 0.2)); eq(JSON.stringify(D0.shadow), before);
+    // so a quicker you beats the old you more often than not, and the slower one loses to it
+    let quick = 0, slow = 0; const old = S.Shadow.self();
+    for (let k = 0; k < 12; k++) { if (ride('shadow', 200 + k, 0.17, old).won) quick++; if (ride('shadow', 200 + k, 0.5, old).won) slow++; }
+    assert(quick > slow && quick >= 7, 'quicker than your shadow: ' + quick + ' against ' + slow);
+    // a jumpy you makes a jumpy shadow: it fouls before the bell, sometimes right after a feint
+    const jumpy = { d: Array(10).fill(300), a: Array(10).fill(400), s: 10, h: 8, r: 20, f: 20, fl: 20, n: 4, won: 0, lost: 0 };
+    let fouls = 0, early = 0;
+    for (let k = 0; k < 20; k++) {
+      const D = S.Duel.make({ opp: 'shadow', seed: 400 + k, self: jumpy });
+      for (let i = 0; i < 60 * 60 && !D.done; i++) { S.Duel.step(D, S.blankInput()); if (D.sides && D.sides[1] && D.sides[1].foul && D.phase === 'result' && D.t === 0) { const ft = D.feints.filter(f => f.fired).map(f => f.t); if (ft.length) early++; } }
+      fouls += D.rounds.filter(R => R.how === 'foul' && R.win === 0).length;
+    }
+    assert(fouls > 0, 'it jumped the bell'); assert(early > 0, 'and at least once it was a feint that did it');
+    // what it learns from your own jumps
+    const L = S.Shadow.self().f; S.Duel.record({ done: true, np: 1, opp: 'pike', won: false, quick: null,
+      rounds: [{ win: 1, how: 'foul', draw: [null, null], shot: [null, null], you: { shots: 0, hits: 0, foul: true, flinch: true } }] });
+    eq(S.Shadow.self().f, L + 1); assert(S.Shadow.self().fl > 0);
+    // beating it: the feat, a tally, and the ladder is none the wiser
+    const beat = S.Duel.beaten(), W = ride('shadow', 7, 0.12);
+    assert(W.won, 'a lightning hand outdraws its shadow'); S.Duel.record(W);
+    assert(S.Ledger.feats().mirror, 'THE MAN IN THE GLASS'); eq(S.Shadow.self().won, 1); eq(S.Duel.beaten(), beat);
+    // through the game: the ladder, its page, the duel, and ENTER goes again even after a win
+    G.toTitle(); S.UI.openDuels('shadow'); G.draw();
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'duel'); eq(G.duel.opp, 'shadow'); eq(G.duel.shadow.name, 'YOUR SHADOW');
+    let n = 0; while (G.duel.phase !== 'over' && n++ < 60 * 60) { G.stepFrame(S.DT, duelBot(S, G.duel, 0, 0.12)); if (n % 20 === 0) G.draw(); }
+    assert(G.duel.done, "the duel against yourself ends"); G.draw();
+    for (let k = 0; k < 60; k++) G.stepFrame(S.DT, S.blankInput());
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(G.state, 'duel', 'yourself again, straight away'); eq(G.duel.opp, 'shadow');
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(S.UI.screen, 'duels'); eq(S.UI.duelSel, S.DUELISTS.length, 'back on its row');
+    S.store.del('duel.self');
   });
 
   await test('photo mode: from the pause menu or a replay, the camera walks, every plate and frame draws, the night stands still', () => {

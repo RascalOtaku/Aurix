@@ -127,6 +127,26 @@ async function main() {
     pick(4, 2, true); snap('79-photo-daguerreotype-postcard');
     SD.Photo.close(G); G.toTitle(); G.setMap('sundown'); SD.UI.screen = 'title'; SD.Ghost.set(true);
   };
+  // your shadow: the ladder before it knows you, its page once it does, and the duel against yourself
+  const shadowShots = () => {
+    const bl = () => SD.blankInput(), conf = () => Object.assign(bl(), { confirm: true }), fire = on => Object.assign(bl(), { fire: on });
+    SD.store.del('duel.self'); SD.store.set('duel.beat', 8); G.setPlayers(1);
+    SD.store.set('duel.self', { d: [412, 388, 365], a: [], s: 3, h: 2, r: 3, f: 0, fl: 0, n: 1, won: 0, lost: 0 });
+    G.toTitle(); SD.UI.openDuels('shadow'); G.t = 12; G.draw(); save('80-shadow-not-yet');
+    const d = [412, 388, 365, 351, 340, 344, 329, 318, 336, 309, 322, 301, 315, 298, 327, 305, 290, 312, 296, 284];
+    SD.store.set('duel.self', { d, a: d.map((v, i) => 380 + (i * 37) % 90), s: 31, h: 22, r: 26, f: 4, fl: 3, n: 9, won: 2, lost: 3 });
+    G.t = 14; G.draw(); save('81-shadow-ladder');
+    G.stepFrame(SD.DT, conf()); const Dd = () => G.duel;
+    for (let i = 0; i < 70; i++) G.stepFrame(SD.DT, bl()); G.draw(); save('82-shadow-intro');
+    while (Dd().phase !== 'draw') G.stepFrame(SD.DT, bl());
+    for (let i = 0; i < 18; i++) G.stepFrame(SD.DT, fire(i === 17));
+    while (SD.Duel.zone(SD.Duel.sight(Dd().t - Dd().sides[0].s0, Dd().sides[0].sway)) !== 'heart' && Dd().phase === 'draw') G.stepFrame(SD.DT, bl());
+    G.draw(); save('83-shadow-draw');
+    while (Dd().phase !== 'over') G.stepFrame(SD.DT, Dd().phase === 'draw' && Dd().sides[0].drawn == null && Dd().t - Dd().drawT > 0.14 ? fire(true) : Dd().phase === 'draw' && Dd().sides[0].s0 != null && SD.Duel.zone(SD.Duel.sight(Dd().t + SD.DT - Dd().sides[0].s0, Dd().sides[0].sway)) === 'heart' ? fire(true) : bl());
+    for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl()); G.draw(); save('84-shadow-over');
+    G.duel = null; G.toTitle(); SD.store.del('duel.self'); SD.store.set('duel.beat', 0); SD.UI.screen = 'title';
+  };
+  if (args.includes('--shadow')) { shadowShots(); return; }
   if (args.includes('--photo')) { photoShots(); return; }
   if (args.includes('--almanac')) { almanacShots(); return; }
   if (args.includes('--novel')) { novelShots(); return; }
@@ -308,6 +328,7 @@ async function main() {
   novelShots();
   almanacShots();
   photoShots();
+  shadowShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;

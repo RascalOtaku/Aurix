@@ -444,7 +444,7 @@ SD.UI = {
   },
 
   /* ------------------------------------------------------------------ the ledger */
-  openDuels(id) { this.screen = 'duels'; const i = id ? SD.Duel.index(id) : -1; this.duelSel = i >= 0 ? i : Math.min(SD.Duel.beaten(), SD.DUELISTS.length - 1); this.prevDown = SD.input.mouse.down; },
+  openDuels(id) { this.screen = 'duels'; const i = id ? SD.Duel.row(id) : -1; this.duelSel = i >= 0 ? i : Math.min(SD.Duel.beaten(), SD.DUELISTS.length - 1); this.prevDown = SD.input.mouse.down; },
   openLedger() { this.screen = 'ledger'; this.ledCol = 0; this.ledSel = [0, Math.max(0, SD.KEEP_ORDER.indexOf(SD.Ledger.worn()) + 1)]; this.prevDown = SD.input.mouse.down; },
   // the keepsake rows: wear nothing, then each keepsake
   ledgerKeeps() { return [null].concat(SD.KEEP_ORDER); },
