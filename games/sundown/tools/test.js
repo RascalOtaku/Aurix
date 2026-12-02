@@ -1713,6 +1713,10 @@ function stateHash(R) {
     const M = SD.input.mouse, c0 = G.cx; M.x = 300; M.y = 200; M.down = true; press({}); M.x = 260; press({}); M.down = false; press({});
     assert(Math.abs(G.cx - (c0 + 40)) < 1e-6, 'dragged: ' + (G.cx - c0)); eq(G.photo.shoot, false, 'a drag is not a click');
     M.down = true; press({}); M.down = false; press({}); eq(G.photo.shoot, true, 'a click takes it'); G.draw();
+    // player two's pad works the camera too: walk, a plate, and back out
+    const p2 = o => G.stepFrame(SD.DT, bl(), Object.assign(bl(), o)), c1 = G.cx, f1 = G.photo.filter;
+    for (let i = 0; i < 10; i++) p2({ mx: 1 }); assert(G.cx > c1, 'player two walked the camera');
+    p2({ swap: 1 }); eq(G.photo.filter, (f1 + 1) % SD.PHOTO.FILTERS.length); p2({ back: true }); eq(G.state, 'pause');
     press({ back: true }); G.toTitle(); SD.Ghost.set(true);
   });
 
