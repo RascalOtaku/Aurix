@@ -1620,6 +1620,12 @@ function stateHash(R) {
     while (!S.Shadow.ready() && seed < 30) out = S.Duel.record(ride('pike', seed++, 0.3));
     assert(S.Shadow.ready(), 'six draws and it knows you'); assert(out.shadow, 'the duel that taught it enough says so');
     const P = S.Shadow.self(); assert(P.d.length >= 6 && P.d.every(ms => ms >= 300 && ms <= 340), 'it kept your draws: ' + P.d);
+    eq(S.Shadow.seen(), P.d.length);
+    // it remembers only the last forty, but it counts every one
+    { const big = Object.assign(S.Shadow.blank(), { d: Array(40).fill(300), a: Array(40).fill(400), seen: 57 });
+      S.store.set('duel.self', big); const k = S.Shadow.learn(ride('pike', 1, 0.3)); assert(k > 0);
+      eq(S.Shadow.self().d.length, 40); eq(S.Shadow.seen(), 57 + k); assert(S.Shadow.duelist().line.includes('DRAW ' + (57 + k) + ' TIMES'));
+      S.store.set('duel.self', P); }
     assert(P.a.length > 0 && P.s >= P.h && P.h > 0 && P.r > 0);
     assert(S.Duel.open('shadow'));
     // it draws like you: same seed, same duel, and its iron comes up when yours did

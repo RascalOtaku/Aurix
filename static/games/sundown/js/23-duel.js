@@ -312,8 +312,8 @@ Object.assign(SD.Duel, {
     R.drawSprite(SD.assets.sheet('ProspectorIdle') ? 'ProspectorIdle' : 'Prospector', 2, Math.floor(G.t * 5) % 4, R.cam.x + PX + 60, R.cam.y + PY + PH - 24, o);
     if (!open) {
       R.text('NOT YET.', tx, PY + 12, { color: 'm' });
-      SD.wrap('SOMETHING ON THE STREET IS WATCHING HOW YOU DRAW. STAND IN ' + S.left() + ' MORE ROUND' + (S.left() === 1 ? '' : 'S') + ' AGAINST ANYONE AND IT WILL KNOW YOU WELL ENOUGH TO STEP OUT.', 30).forEach((l, n) => R.text(l, tx, PY + 32 + n * 11, { color: 'w' }));
-      R.rect(tx, PY + PH - 26, PW - 134, 4, '#000', 0.6); R.rect(tx, PY + PH - 26, (PW - 134) * S.seen() / SD.SHADOW.NEED, 4, '#c06bff');
+      SD.wrap('SOMETHING ON THE STREET IS WATCHING HOW YOU DRAW. DRAW ' + S.left() + ' MORE TIME' + (S.left() === 1 ? '' : 'S') + ', AGAINST ANYONE, AFTER THE BELL, AND IT WILL KNOW YOU WELL ENOUGH TO STEP OUT.', 30).forEach((l, n) => R.text(l, tx, PY + 32 + n * 11, { color: 'w' }));
+      R.rect(tx, PY + PH - 26, PW - 134, 4, '#000', 0.6); R.rect(tx, PY + PH - 26, (PW - 134) * Math.min(1, S.seen() / SD.SHADOW.NEED), 4, '#c06bff');
       return;
     }
     R.text('YOUR SHADOW', tx, PY + 12, { color: 'm' });

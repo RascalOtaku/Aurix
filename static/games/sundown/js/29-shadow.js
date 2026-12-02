@@ -13,16 +13,16 @@ SD.SHADOW = {
 };
 
 SD.Shadow = {
-  blank() { return { d: [], a: [], s: 0, h: 0, r: 0, f: 0, fl: 0, n: 0, won: 0, lost: 0 }; },
+  blank() { return { d: [], a: [], s: 0, h: 0, r: 0, f: 0, fl: 0, n: 0, won: 0, lost: 0, seen: 0 }; },   // seen: every draw it has watched (d keeps only the last KEEP)
   self() { const p = SD.store.get('duel.self', null); return p && Array.isArray(p.d) && Array.isArray(p.a) ? Object.assign(this.blank(), p) : this.blank(); },
-  seen() { return this.self().d.length; },
+  seen(p) { p = p || this.self(); return Math.max(p.seen || 0, p.d.length); },
   ready(p) { return (p || this.self()).d.length >= SD.SHADOW.NEED; },
   left() { return Math.max(0, SD.SHADOW.NEED - this.seen()); },
   median(xs) { if (!xs.length) return null; const s = xs.slice().sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; },
   // what one finished duel taught it (one player only, your side only)
   learn(D) {
     if (!D || !D.done || D.np !== 1) return 0;
-    const p = this.self(), K = SD.SHADOW.KEEP; let n = 0;
+    const p = this.self(), K = SD.SHADOW.KEEP, seen0 = this.seen(p); let n = 0;
     for (const R of D.rounds) {
       const y = R.you; if (!y) continue;
       p.r++;
@@ -31,6 +31,7 @@ SD.Shadow = {
       if (R.draw[0] != null && R.shot[0] != null) p.a.push(Math.round((R.shot[0] - R.draw[0]) * 1000));
       p.s += y.shots; p.h += y.hits;
     }
+    p.seen = seen0 + n;   // a running count, so it keeps going past the forty it remembers
     if (p.d.length > K) p.d = p.d.slice(-K);
     if (p.a.length > K) p.a = p.a.slice(-K);
     if (p.s > SD.SHADOW.CAP) { p.s = Math.round(p.s / 2); p.h = Math.round(p.h / 2); }
@@ -49,8 +50,8 @@ SD.Shadow = {
     const jump = SD.clamp((p.f + 0.2) / (p.r + 4), 0, 0.4), flinch = p.f ? p.fl / p.f : 0;
     return { id: 'shadow', name: 'YOUR SHADOW', sheet: 'Prospector', map: 'sundown', era: '1864', shadow: true,
       draws, aims, react: [lo(draws), hi(draws)], aim: [lo(aims), hi(aims)], acc, jump, flinch,
-      feint: 0.35, feints: ['crow', 'tumble', 'twitch'], seen: p.d.length, won: p.won, lost: p.lost,
-      line: 'IT HAS WATCHED YOU DRAW ' + p.d.length + ' TIMES. IT DRAWS WHEN YOU DRAW, AIMS THE WAY YOU AIM, AND JUMPS AT WHAT YOU JUMP AT.' };
+      feint: 0.35, feints: ['crow', 'tumble', 'twitch'], seen: this.seen(p), won: p.won, lost: p.lost,
+      line: 'IT HAS WATCHED YOU DRAW ' + this.seen(p) + ' TIMES. IT DRAWS WHEN YOU DRAW, AIMS THE WAY YOU AIM, AND JUMPS AT WHAT YOU JUMP AT.' };
   },
   // when the iron comes up and the first shot goes: one of your own draws, give or take a hair
   plan(O, r) {
