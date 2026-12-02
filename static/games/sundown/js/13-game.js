@@ -42,6 +42,7 @@ SD.Game = {
     } else
     this.run = new SD.Run({ mode, seed, map: C ? C.map : this.mapId, players: this.players, daily: day, contract: C && C.id, mut, keep, feud: SD.Feud ? SD.Feud.forRun(mode) : null });
     this.replay = null;
+    this.nv = SD.Novel && this.run.rec ? SD.Novel.collector(this.run) : null;   // the dime novel reads the night as it happens
     SD.input.coop = this.run.np === 2;
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
@@ -103,6 +104,7 @@ SD.Game = {
     res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     // keep the night: always as the last run, and as a best when it beat the old one
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
+    this.lastNovel = rep && this.nv && this.nv.R === R ? this.nv.close(rep) : null;
     if (rep) { SD.Replay.save('last', rep); if (res.newBest) SD.Replay.save('best.' + key, rep, 'BEST'); }
     res.replay = !!rep;
     this.lastResult = res;
@@ -122,6 +124,7 @@ SD.Game = {
     res.feud = SD.Feud ? SD.Feud.after(R, won) : null;
     res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
+    this.lastNovel = rep && this.nv && this.nv.R === R ? this.nv.close(rep) : null;
     if (rep) SD.Replay.save('last', rep);
     res.replay = !!rep;
     SD.store.set('runs', SD.store.get('runs', 0) + 1);
@@ -151,6 +154,21 @@ SD.Game = {
     if (SD.audio.ctx) SD.audio.music(P.R.map.music(P.R));
     return true;
   },
+  // the k-th demo on the title, and whether it is printed: every third is a dime novel. When the demos come in threes the
+  // list shifts by one each lap, so every demo takes its turn in print and in play
+  demoPick(k) {
+    const n = SD.DEMOS.length, i = n % 3 ? k % n : (k + Math.floor(k / n)) % n;
+    return { d: SD.DEMOS[i], i, novel: k % 3 === 2 && !!SD.Novel };
+  },
+  // print a replay as a dime novel (see 26-novel.js): o.scan reuses a reading already done, o.no keeps its number
+  novel(rep, o) {
+    o = Object.assign({}, o || {});
+    try { o.scan = o.scan || (rep === this.lastReplay && this.lastNovel) || SD.Novel.scanner(rep); } catch (e) { SD.UI.toast && SD.UI.toast(e.message, 'r'); return false; }
+    if (o.scan.done && !(o.scan.plan && o.scan.plan.chapters.length)) { SD.Novel.empty(); return false; }   // a night already read with nothing in it never reaches the press
+    if (!this.watch(rep, o)) return false;
+    SD.Novel.start(this, this.replay, o);
+    return true;
+  },
   endReplay() {
     const X = this.replay; if (!X) return this.toTitle();
     const from = X.from; this.toTitle();
@@ -159,6 +177,7 @@ SD.Game = {
   SPEEDS: [0.25, 0.5, 1, 2, 4, 8],
   stepReplay(dt, inp) {
     const G = this, X = G.replay, P = X.P, A = SD.audio, M = SD.input.mouse;
+    if (X.reel) return SD.Novel.step(G, dt, inp);
     if (X.attract) {
       const touched = inp.any || inp.confirm || inp.pause || Math.abs(inp.mx) + Math.abs(inp.my) > 0.3 || M.down || M.moved;
       M.moved = false;
@@ -212,7 +231,7 @@ SD.Game = {
         if (inp2 && G.carry2) inp2 = G.mergePresses(G.carry2, inp2);
         G.acc += dt; let first = true, n = 0;
         // stop the moment a step opens the saloon: a step taken after it would be stamped past the visit and break the replay
-        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); if (G.ghost) SD.Ghost.sync(G.ghost, G.run); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
+        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); if (G.nv) G.nv.tick(); if (G.ghost) SD.Ghost.sync(G.ghost, G.run); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
         G.carry = n === 0 ? inp : null; G.carry2 = n === 0 ? inp2 : null;
         if (n >= 6) G.acc = 0;
       }
@@ -228,7 +247,7 @@ SD.Game = {
       G.idle = G.state === 'title' && SD.UI.screen === 'title' && !moved ? G.idle + dt : 0;
       SD.UI.update(G, inp, dt);
       if (G.run && G.state !== 'shop') G.updateCamera(dt);
-      if (G.idle > G.ATTRACT && SD.DEMOS && SD.DEMOS.length) { const d = SD.DEMOS[G.demoN++ % SD.DEMOS.length]; G.idle = 0; G.watch(d, { attract: true }); }
+      if (G.idle > G.ATTRACT && SD.DEMOS && SD.DEMOS.length) { const D = G.demoPick(G.demoN++); G.idle = 0; if (D.novel) G.novel(D.d, { attract: true }); else G.watch(D.d, { attract: true }); }
     }
     // timers
     for (const L of G.later) { L.t -= dt; if (L.t <= 0) { L.done = true; L.fn(); } }
@@ -265,6 +284,8 @@ SD.Game = {
   wire() {
     const G = this, A = SD.audio, on = (ev, fn) => SD.bus.on(ev, (a, b, c) => { if (!G.quiet) fn(a, b, c); });
     const shake = a => SD.R.shake(a);
+    // the dime novel reads the live night as it happens (never a replay, and never the ghost, which steps quiet)
+    if (SD.Novel) for (const ev of SD.Novel.EVENTS) on(ev, (a, b, c) => { const V = G.nv; if (V && !G.replay && V.R === G.run) V.on(ev, a, b, c); });
     const padOf = p => !p || !p.idx ? SD.input.p1Pad() : SD.input.p2Pad();   // whose pad buzzes
     on('phase', (ph, R) => {
       if (R !== G.run) return;
@@ -380,8 +401,9 @@ SD.Game = {
     if (G.state === 'boot') return;
     if (G.state === 'shop') { SD.UI.drawShop(G); SD.UI.drawOverlay(G); return; }
     if (G.run) G.drawWorld(G.run);
-    if (G.state === 'play' || G.state === 'pause' || G.state === 'replay') SD.UI.hud(G, G.run);
-    if (G.state === 'replay') SD.UI.drawReplay(G);
+    const reel = G.state === 'replay' && G.replay && G.replay.reel;
+    if ((G.state === 'play' || G.state === 'pause' || G.state === 'replay') && !reel) SD.UI.hud(G, G.run);
+    if (reel) SD.Novel.draw(G); else if (G.state === 'replay') SD.UI.drawReplay(G);
     if (G.state === 'title') SD.UI.drawTitle(G);
     else if (G.state === 'pause') SD.UI.drawPause(G);
     else if (G.state === 'over' || G.state === 'victory') SD.UI.drawEnd(G);

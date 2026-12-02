@@ -240,13 +240,14 @@ SD.UI = {
     rows.push({ load: true }, { back: true });
     return rows;
   },
-  REP_ACTS: ['WATCH', 'SAVE FILE', 'DELETE'],
+  REP_ACTS: ['WATCH', 'DIME NOVEL', 'SAVE FILE', 'DELETE'],
   updateReplays(G, inp) {
     const rows = this.replayRows();
     this.repSel = Math.min(this.repSel, rows.length - 1);
     this.repSel = this.nav(inp, rows.length, this.repSel);
-    if (inp.left) { this.repAct = (this.repAct + 2) % 3; SD.audio.play('blip', 0.5); }
-    if (inp.right) { this.repAct = (this.repAct + 1) % 3; SD.audio.play('blip', 0.5); }
+    const na = this.REP_ACTS.length;
+    if (inp.left) { this.repAct = (this.repAct + na - 1) % na; SD.audio.play('blip', 0.5); }
+    if (inp.right) { this.repAct = (this.repAct + 1) % na; SD.audio.play('blip', 0.5); }
     if (inp.back) { this.screen = 'title'; SD.audio.play('select'); return; }
     const pt = this.pointer(inp);
     if (pt.hover >= 0) { const h = this.hits[pt.hover]; if (h.i < 100) this.repSel = h.i; else this.repAct = h.i - 100; }
@@ -262,8 +263,8 @@ SD.UI = {
     }
     const rep = SD.Replay.load(row.e.slot);
     if (!rep) { this.toast('THAT REPLAY IS GONE', 'r'); SD.Replay.remove(row.e.slot); return; }
-    if (act === 0) { const why = SD.Replay.problem(rep); if (why) this.toast(why, 'r'); else G.watch(rep, { from: 'replays' }); }
-    else if (act === 1) this.toast(SD.Replay.download(rep) ? 'SAVED ' + SD.Replay.fileName(rep).toUpperCase() : 'SAVING FILES DOES NOT WORK HERE', 'g');
+    if (act === 0 || act === 1) { const why = SD.Replay.problem(rep); if (why) this.toast(why, 'r'); else if (act === 0) G.watch(rep, { from: 'replays' }); else G.novel(rep, { from: 'replays' }); }
+    else if (act === 2) this.toast(SD.Replay.download(rep) ? 'SAVED ' + SD.Replay.fileName(rep).toUpperCase() : 'SAVING FILES DOES NOT WORK HERE', 'g');
     else { SD.Replay.remove(row.e.slot); this.toast('DELETED', 'o'); this.repAct = 0; }
   },
   drawReplays(G) {
@@ -288,11 +289,11 @@ SD.UI = {
     });
     const cur = rows[this.repSel];
     if (cur && cur.e) {
-      const bw = 110, gap = 10, x0 = SD.W / 2 - (3 * bw + 2 * gap) / 2, y = Y + show * lh + 14;
+      const na = this.REP_ACTS.length, bw = 110, gap = 10, x0 = SD.W / 2 - (na * bw + (na - 1) * gap) / 2, y = Y + show * lh + 14;
       this.REP_ACTS.forEach((a, i) => {
-        const x = x0 + i * (bw + gap), on = i === this.repAct;
-        R.panel(x, y, bw, 20, { edge: on ? (i === 2 ? '#ff4d4d' : '#ffd166') : '#7a5530' });
-        R.text(a, x + bw / 2, y + 6, { align: 'center', color: on ? (i === 2 ? 'r' : 'y') : 'w' });
+        const x = x0 + i * (bw + gap), on = i === this.repAct, del = i === na - 1;
+        R.panel(x, y, bw, 20, { edge: on ? (del ? '#ff4d4d' : '#ffd166') : '#7a5530' });
+        R.text(a, x + bw / 2, y + 6, { align: 'center', color: on ? (del ? 'r' : 'y') : 'w' });
         this.hitbox(x, y, bw, 20, 100 + i);
       });
     }
@@ -696,7 +697,7 @@ SD.UI = {
     st.forEach((s, i) => { const y = 126 + i * 16; R.text(s[0], SD.W / 2 - 144, y, { color: 'd' }); R.text(String(s[1]), SD.W / 2 + 144, y, { align: 'right', color: s[2] }); });
     const got = (r.ledger && r.ledger.got) || [];
     if (got.length) { const nm = got.map(id => SD.feat(id).name); R.text('IN THE LEDGER: ' + nm.slice(0, 2).join(', ') + (nm.length > 2 ? ' AND ' + (nm.length - 2) + ' MORE' : ''), SD.W / 2, 254, { align: 'center', color: 'c' }); }
-    const opts = this.endItems(G), bw = 124, gap = 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
+    const opts = this.endItems(G), bw = opts.length > 4 ? 116 : 124, gap = opts.length > 4 ? 6 : 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
     opts.forEach((o, i) => {
       const x = x0 + i * (bw + gap), y = 268, on = i === this.endSel;
       R.panel(x, y, bw, 22, { edge: on ? '#ffd166' : '#7a5530' });
@@ -835,7 +836,7 @@ SD.UI = {
   /* ------------------------------------------------------------------ end screens */
   endItems(G) {
     const has = !!G.lastReplay;
-    return [{ label: G.mode === 'trail' ? 'NEW TRAIL' : 'RIDE AGAIN', act: 'again' }, { label: 'WATCH IT BACK', act: 'watch', disabled: !has }, { label: 'SAVE REPLAY', act: 'save', disabled: !has },
+    return [{ label: G.mode === 'trail' ? 'NEW TRAIL' : 'RIDE AGAIN', act: 'again' }, { label: 'WATCH IT BACK', act: 'watch', disabled: !has }, { label: 'DIME NOVEL', act: 'novel', disabled: !has }, { label: 'SAVE REPLAY', act: 'save', disabled: !has },
       G.mode === 'contract' ? { label: 'BOUNTY BOARD', act: 'board' } : { label: 'TITLE', act: 'title' }];
   },
   updateEnd(G, inp) {
@@ -848,6 +849,7 @@ SD.UI = {
     SD.audio.play('select');
     if (it.act === 'again') { if (G.mode === 'trail') G.newTrail(); else G.start(G.mode); }
     else if (it.act === 'watch') G.watch(G.lastReplay, { from: 'end' });
+    else if (it.act === 'novel') G.novel(G.lastReplay, { from: 'end' });
     else if (it.act === 'save') this.toast(SD.Replay.download(G.lastReplay) ? 'SAVED ' + SD.Replay.fileName(G.lastReplay).toUpperCase() : 'SAVING FILES DOES NOT WORK HERE', 'g');
     else if (it.act === 'board') { const id = G.run && G.run.contract; G.toTitle(); this.openBoard(id); }
     else G.toTitle();
@@ -872,7 +874,7 @@ SD.UI = {
     if (C) { const b = r.bounty2, y = 126 + 4 * 16; this.stars(SD.W / 2 + 124 - 27, y + 1, b.stars); if (b.stars > b.prev) R.text('NEW', SD.W / 2 + 124 - 34, y, { align: 'right', color: 'g' }); }
     const got = (r.ledger && r.ledger.got) || [];
     if (got.length) { const names = got.map(id => SD.feat(id).name); R.text('IN THE LEDGER: ' + names.slice(0, 2).join(', ') + (names.length > 2 ? ' AND ' + (names.length - 2) + ' MORE' : ''), SD.W / 2, 254, { align: 'center', color: 'c' }); }
-    const opts = this.endItems(G), bw = 124, gap = 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
+    const opts = this.endItems(G), bw = opts.length > 4 ? 116 : 124, gap = opts.length > 4 ? 6 : 8, x0 = SD.W / 2 - (opts.length * bw + (opts.length - 1) * gap) / 2;
     opts.forEach((o, i) => {
       const x = x0 + i * (bw + gap), y = 268, on = i === this.endSel;
       R.panel(x, y, bw, 22, { edge: on ? '#ffd166' : '#7a5530' });

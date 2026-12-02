@@ -70,6 +70,16 @@ snake oil, or getting back up the first time you drop him) and a later wave. Som
 dead while he waits starts nothing new. BAD BLOOD on the title shows his poster and Boot Hill, and lets
 you call it off. Settling a feud is a feat, and settling it with a legend is another.
 
+**The dime novel.** Any night can be printed as a half-dime western. DIME NOVEL on the end screen (or
+on a saved night under REPLAYS) reads the night back and picks up to four moments worth telling: a
+spree, one stick and a row of graves, a boss coming down, your nemesis settled or riding in, a close
+call you walked away from, midnight, a partner pulled up out of the dirt, and always how it ended, the
+last stand or sunup. It makes up a cover for that night (THE PREACHER, THE ANGEL OF SUNDOWN; OR, THE
+RECKONING OF COLD SUPPER), numbers it in your library, and plays each moment back as a chapter with a
+title card, letterboxed, with a slow beat on the shot that mattered. The night you just rode is read as
+it happens, so its novel is ready at once; a saved one is read back first. Every third demo on the
+title is printed too.
+
 **The ghost of your best.** Ride a town you have a best night on, under the same rules, and that night
 rides with you: a pale gunslinger marked BEST, step for step where you went last time, and a line under
 your score that says how far ahead or behind you are (VS BEST +280). It is your saved best replay,
@@ -223,6 +233,7 @@ static/games/sundown/
   js/23-duel.js     Showdown: the duel's own small sim, the eight rivals, the ladder and the street
   js/24-rail.js     Act IV, the Iron Horse: the train, the tunnels, the lost cars and the country going by
   js/25-feud.js     bad blood: the outlaw who shot you dead, his name, his tricks, his poster and Boot Hill
+  js/26-novel.js    the dime novel: reads a night for its moments and prints them as chapters
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
@@ -247,7 +258,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 77 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 79 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
