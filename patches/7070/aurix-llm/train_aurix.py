@@ -10,6 +10,7 @@ Usage:
 Requirements:
     pip install torch transformers peft trl datasets accelerate bitsandbytes
 """
+import inspect
 import json
 import torch
 from datasets import Dataset
@@ -21,6 +22,11 @@ from transformers import (
 )
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from trl import SFTTrainer
+
+try:  # trl >= 0.9 keeps the SFT settings on SFTConfig; older trl took them on SFTTrainer
+    from trl import SFTConfig
+except ImportError:
+    SFTConfig = None
 
 # ── Config ──
 BASE_MODEL = "C:/Users/winte/aurix-llm/base-model"
@@ -53,6 +59,46 @@ def format_chatml(example):
     for m in messages:
         text += f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n"
     return {"text": text}
+
+
+def _params(fn):
+    return set(inspect.signature(fn).parameters)
+
+
+def build_trainer(model, tokenizer, train_ds, eval_ds, train_kwargs):
+    """Build the SFTTrainer for whichever trl is installed.
+
+    trl moved these settings between releases: up to 0.11 SFTTrainer took tokenizer, max_seq_length,
+    dataset_text_field and packing; from 0.12 the tokenizer is processing_class, from about 0.14 the other three
+    are only on SFTConfig, and from 0.20 max_seq_length is called max_length. Each one goes where this trl takes it.
+    """
+    config_cls = SFTConfig or TrainingArguments
+    config_fields = _params(config_cls)
+    trainer_params = _params(SFTTrainer.__init__)
+
+    seq_key = "max_length" if "max_length" in config_fields else "max_seq_length"
+    sft_settings = {seq_key: MAX_SEQ_LEN, "dataset_text_field": "text", "packing": False}
+
+    config_kwargs = dict(train_kwargs)
+    trainer_kwargs = {}
+    for key, value in sft_settings.items():
+        if SFTConfig is not None and key in config_fields:
+            config_kwargs[key] = value
+        elif key in trainer_params:
+            trainer_kwargs[key] = value
+        else:
+            raise RuntimeError(f"this trl takes {key} neither on SFTConfig nor on SFTTrainer")
+
+    tok_key = "processing_class" if "processing_class" in trainer_params else "tokenizer"
+    trainer_kwargs[tok_key] = tokenizer
+
+    return SFTTrainer(
+        model=model,
+        args=config_cls(**config_kwargs),
+        train_dataset=train_ds,
+        eval_dataset=eval_ds,
+        **trainer_kwargs,
+    )
 
 
 def main():
@@ -109,7 +155,7 @@ def main():
 
     # ── Training ──
     print("[5/5] Starting training...")
-    training_args = TrainingArguments(
+    train_kwargs = dict(
         output_dir=OUTPUT_DIR,
         num_train_epochs=EPOCHS,
         per_device_train_batch_size=BATCH_SIZE,
@@ -127,16 +173,7 @@ def main():
         warmup_ratio=0.03,
         report_to="none",
     )
-    trainer = SFTTrainer(
-        model=model,
-        args=training_args,
-        train_dataset=train_ds,
-        eval_dataset=eval_ds,
-        tokenizer=tokenizer,
-        max_seq_length=MAX_SEQ_LEN,
-        dataset_text_field="text",
-        packing=False,
-    )
+    trainer = build_trainer(model, tokenizer, train_ds, eval_ds, train_kwargs)
     trainer.train()
 
     # ── Save ──
