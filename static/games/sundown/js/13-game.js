@@ -201,6 +201,7 @@ SD.Game = {
     } else {
       if (inp.back || inp.pause) { A.play('select'); G.endReplay(); return; }
       if (P.done) { X.endT += dt; if (inp.confirm && X.endT > 0.4) { A.play('select'); G.watch(X.rep, { from: X.from }); } return; }
+      if (inp.reload && SD.Photo) { X.paused = true; SD.Photo.open(G); return; }   // stop the tape and take its picture
       if (inp.confirm || inp.dash) { X.paused = !X.paused; A.play('blip'); }
       const i = G.SPEEDS.indexOf(X.speed);
       if (inp.right && i < G.SPEEDS.length - 1) { X.speed = G.SPEEDS[i + 1]; A.play('blip'); }
@@ -255,6 +256,15 @@ SD.Game = {
       G.stepReplay(dt, inp, inp2);
     } else if (G.state === 'duel') {
       SD.Duel.update(G, dt, inp, inp2);
+    } else if (G.state === 'photo') {
+      // either of the posse can work the camera: player two's pad can open it from the pause menu
+      if (inp2) {
+        inp = Object.assign({}, inp);
+        for (const k of ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause', 'reload', 'dyn']) inp[k] = inp[k] || inp2[k];
+        if (!inp.swap) inp.swap = inp2.swap;
+        if (Math.abs(inp2.mx) + Math.abs(inp2.my) > Math.abs(inp.mx) + Math.abs(inp.my)) { inp.mx = inp2.mx; inp.my = inp2.my; }
+      }
+      SD.Photo.update(G, dt, inp);
     } else if (G.state !== 'boot') {
       // either of the posse can work the menus (pause, the saloon, the end screen)
       if (inp2) { inp = Object.assign({}, inp); for (const k of ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause', 'any']) inp[k] = inp[k] || inp2[k]; }
@@ -420,6 +430,7 @@ SD.Game = {
     const reel = G.state === 'replay' && G.replay && G.replay.reel;
     if ((G.state === 'play' || G.state === 'pause' || G.state === 'replay') && !reel) SD.UI.hud(G, G.run);
     if (reel) SD.Novel.draw(G); else if (G.state === 'replay') SD.UI.drawReplay(G);
+    if (G.state === 'photo') { SD.Photo.draw(G); return; }   // nothing of the game's own goes over a picture
     if (G.state === 'title') SD.UI.drawTitle(G);
     else if (G.state === 'pause') SD.UI.drawPause(G);
     else if (G.state === 'over' || G.state === 'victory') SD.UI.drawEnd(G);

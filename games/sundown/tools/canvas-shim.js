@@ -166,6 +166,24 @@ class Ctx {
   }
   // gradients are not supported: the game bakes glow sprites instead
   createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
+  // whole-pixel copies in and out, no transform (photo mode grades the screen this way)
+  getImageData(x, y, w, h) {
+    const C = this.canvas, out = this.createImageData(w, h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const sx = x + i, sy = y + j; if (sx < 0 || sy < 0 || sx >= C._w || sy >= C._h) continue;
+      const s = (sy * C._w + sx) * 4, d = (j * w + i) * 4;
+      out.data[d] = C.data[s]; out.data[d + 1] = C.data[s + 1]; out.data[d + 2] = C.data[s + 2]; out.data[d + 3] = C.data[s + 3];
+    }
+    return out;
+  }
+  putImageData(img, x, y) {
+    const C = this.canvas;
+    for (let j = 0; j < img.height; j++) for (let i = 0; i < img.width; i++) {
+      const dx = x + i, dy = y + j; if (dx < 0 || dy < 0 || dx >= C._w || dy >= C._h) continue;
+      const d = (dy * C._w + dx) * 4, s = (j * img.width + i) * 4;
+      C.data[d] = img.data[s]; C.data[d + 1] = img.data[s + 1]; C.data[d + 2] = img.data[s + 2]; C.data[d + 3] = img.data[s + 3];
+    }
+  }
 }
 
 class Canvas {

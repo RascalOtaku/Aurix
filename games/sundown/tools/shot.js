@@ -109,6 +109,25 @@ async function main() {
     SD.UI.almSel = 2; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); SD.UI.msg = null; G.draw(); save('73-the-wire');
     SD.UI.almWire = null; G.toTitle(); SD.UI.screen = 'title'; SD.Trail.clear(); SD.Ghost.set(true);
   };
+  // photo mode: a street fight stopped dead and framed every which way
+  const photoShots = () => {
+    const bl = () => SD.blankInput(), pick = (fi, fr, words) => { const P = G.photo; P.filter = fi; P.frame = fr; P.caption = words; };
+    const snap = (name) => { G.photo.shoot = true; G.draw(); G.photo.flash = 0; save(name); };
+    SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown'); G.start('story', {}); SD.input.mode = 'kb';
+    play(200, { god: true, until: R => R.wave >= 3 && R.phase === 'wave' && R.enemies.filter(e => !e.dead && Math.hypot(e.x - R.p.x, e.y - R.p.y) < 200).length >= 4 && R.bullets.length > 3 });
+    G.stepFrame(SD.DT, Object.assign(bl(), { pause: true })); SD.Photo.open(G);
+    pick(0, 0, true); G.draw(); save('74-photo-mode');
+    pick(1, 1, true); snap('75-photo-tintype-wanted');
+    pick(2, 2, true); snap('76-photo-noir-postcard');
+    pick(5, 3, true); snap('77-photo-blood-moon-novel');
+    SD.Photo.close(G); G.setMap('rainwire'); G.start('story', {});
+    play(200, { god: true, until: R => R.wave >= 2 && R.phase === 'wave' && R.enemies.filter(e => !e.dead && Math.hypot(e.x - R.p.x, e.y - R.p.y) < 200).length >= 3 });
+    G.stepFrame(SD.DT, Object.assign(bl(), { pause: true })); SD.Photo.open(G);
+    pick(3, 0, true); snap('78-photo-neon');
+    pick(4, 2, true); snap('79-photo-daguerreotype-postcard');
+    SD.Photo.close(G); G.toTitle(); G.setMap('sundown'); SD.UI.screen = 'title'; SD.Ghost.set(true);
+  };
+  if (args.includes('--photo')) { photoShots(); return; }
   if (args.includes('--almanac')) { almanacShots(); return; }
   if (args.includes('--novel')) { novelShots(); return; }
   if (args.includes('--feud')) { feudShots(); return; }
@@ -288,6 +307,7 @@ async function main() {
   feudShots();
   novelShots();
   almanacShots();
+  photoShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
