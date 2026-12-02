@@ -1534,6 +1534,20 @@ function stateHash(R) {
     for (let i = 0; i < SD.ALMANAC.KEEP + 10; i++) A.rode(A.shift(20260101, i), R, false);
     eq(Object.keys(A.book().days).length, SD.ALMANAC.KEEP); eq(A.day(20260101), null, 'the oldest page goes'); assert(A.day(A.shift(20260101, SD.ALMANAC.KEEP + 9)));
     SD.store.set('almanac', { v: 9 }); eq(Object.keys(A.book().days).length, 0, 'a book it cannot read starts over');
+    // read once, then from memory until the store changes
+    A.rode(20261201, R, false); const b1 = A.book(); assert(A.book() === b1, 'not parsed again'); A.rode(20261202, R, false); assert(A.book() !== b1 && A.day(20261202), 'a change is read');
+  });
+
+  await test('the wire tells the slip whether the clipboard took it', async () => {
+    const A = SD.Almanac, real = A.clipboard, put = v => { A.clipboard = () => v.clipboard; };
+    try {
+      let got = null, ok = null;
+      put({ clipboard: { writeText: t => { got = t; return Promise.resolve(); } } });
+      const text = A.send(20261201, v => { ok = v; }); eq(ok, null, 'not known yet'); await Promise.resolve(); await Promise.resolve();
+      eq(got, text); eq(ok, true); assert(/ON YOUR CLIPBOARD/.test(SD.UI.msg.text));
+      put({ clipboard: { writeText: () => Promise.reject(new Error('denied')) } }); ok = null;
+      A.send(20261201, v => { ok = v; }); await Promise.resolve(); await Promise.resolve(); eq(ok, false, 'refused'); assert(/SAID NO/.test(SD.UI.msg.text));
+    } finally { A.clipboard = real; }
   });
 
   await test("today's trail: same forks for everyone, your own trail parked and given back, practice after the first", () => {
@@ -1579,7 +1593,7 @@ function stateHash(R) {
     eq(A.items(G)[0].right, 'BEST 321'); eq(A.streak(), 1);
     // the wire now has something to say
     U.almSel = 2; press({ confirm: true }); assert(U.almWire && /321/.test(U.almWire.text), 'the wire is up'); G.draw();
-    assert(/NO CLIPBOARD/.test(U.msg.text), 'no clipboard in node');
+    assert(/CLIPBOARD SAID NO/.test(U.msg.text), 'no clipboard in node'); eq(U.almWire.ok, false, 'the slip knows it'); G.draw();
     press({ confirm: true }); eq(U.almWire, null, 'folded up'); eq(U.screen, 'almanac');
     // today's trail from here
     U.almSel = 1; press({ confirm: true }); eq(G.state, 'camp'); eq(SD.Trail.live().daily, key); G.draw();

@@ -30,7 +30,14 @@ SD.Almanac = {
   trailSeed(key) { return SD.hashStr('trail-daily-' + key); },
 
   /* ------------------------------------------------------------------ the book */
-  book() { const b = SD.store.get(this.KEY, null); return b && typeof b === 'object' && b.v === 1 && b.days && typeof b.days === 'object' ? b : { v: 1, days: {} }; },
+  // read from storage only when it changed: the title and the daily screen ask every frame
+  book() {
+    const raw = SD.store.getRaw(this.KEY);
+    if (this._b && raw === this._raw) return this._b;
+    let b = null; try { b = raw ? JSON.parse(raw) : null; } catch (e) { b = null; }
+    this._raw = raw; this._b = b && typeof b === 'object' && b.v === 1 && b.days && typeof b.days === 'object' ? b : { v: 1, days: {} };
+    return this._b;
+  },
   save(b) {
     const keys = Object.keys(b.days).sort();
     for (const k of keys.slice(0, Math.max(0, keys.length - SD.ALMANAC.KEEP))) delete b.days[k];
@@ -42,8 +49,9 @@ SD.Almanac = {
   // days in a row with something in the almanac, up to today (or up to yesterday, while today is still open)
   streak(key) {
     key = key || this.today();
-    let k = this.played(this.day(key)) ? key : this.shift(key, -1), n = 0;
-    while (n <= SD.ALMANAC.KEEP && this.played(this.day(k))) { n++; k = this.shift(k, -1); }
+    const days = this.book().days, has = k => this.played(days['d' + k]);
+    let k = has(key) ? key : this.shift(key, -1), n = 0;
+    while (n <= SD.ALMANAC.KEEP && has(k)) { n++; k = this.shift(k, -1); }
     return n;
   },
 
@@ -99,12 +107,13 @@ SD.Almanac = {
     out.push(n > 1 ? n + ' DAYS RUNNING STOP' : 'FIRST DAY ON THE BOOKS STOP');
     return out.join('\n');
   },
-  // put the wire on the clipboard; says so in a toast either way
-  send(key) {
+  clipboard() { return typeof navigator !== 'undefined' && navigator.clipboard; },
+  // put the wire on the clipboard; says so in a toast either way, and tells done(ok) when it knows
+  send(key, done) {
     const text = this.wire(key), U = SD.UI;
-    const say = (ok) => U.toast && U.toast(ok ? 'THE WIRE IS ON YOUR CLIPBOARD. PASTE IT ANYWHERE.' : 'NO CLIPBOARD HERE. THE WIRE IS ON THE SCREEN.', ok ? 'g' : 'o');
+    const say = (ok) => { if (done) done(ok); if (U.toast) U.toast(ok ? 'THE WIRE IS ON YOUR CLIPBOARD. PASTE IT ANYWHERE.' : 'THE CLIPBOARD SAID NO. THE WIRE IS ON THE SCREEN.', ok ? 'g' : 'o'); };
     try {
-      const C = typeof navigator !== 'undefined' && navigator.clipboard;
+      const C = this.clipboard();
       if (C && C.writeText) C.writeText(text).then(() => say(true), () => say(false)); else say(false);
     } catch (e) { say(false); }
     return text;
@@ -150,7 +159,7 @@ SD.Almanac = {
     else if (act === 'trail') { A.play('select'); G.dailyTrail(); }
     else if (act === 'wire') {
       if (!this.played(this.day(this.today()))) { A.play('deny'); U.toast('RIDE TODAY\'S TOWN OR TODAY\'S TRAIL FIRST', 'o'); return; }
-      A.play('select'); U.almWire = { text: this.send(), t: G.t };
+      A.play('select'); const W = U.almWire = { text: '', t: G.t, ok: null }; W.text = this.send(null, ok => { W.ok = ok; });
     } else if (act === 'month') A.play('deny');
   },
   draw(G) {
@@ -243,8 +252,8 @@ SD.Almanac = {
     } else put(lines[1]);
     put(lines[2]);
     ly += 6;
-    const ok = typeof navigator !== 'undefined' && navigator.clipboard;
-    R.text(ok ? 'COPIED: PASTE IT TO ANYONE YOU LIKE' : 'COPY IT BY HAND: THIS MACHINE HAS NO CLIPBOARD', x + w / 2, y + h - 30, { align: 'center', color: 'k' });
+    const ok = SD.UI.almWire ? SD.UI.almWire.ok : null;
+    R.text(ok === null ? 'COPYING...' : ok ? 'COPIED: PASTE IT TO ANYONE YOU LIKE' : 'COPY IT BY HAND: THE CLIPBOARD SAID NO', x + w / 2, y + h - 30, { align: 'center', color: 'k' });
     R.text('ANY KEY TO FOLD IT UP', x + w / 2, y + h - 16, { align: 'center', color: 'd' });
   },
 };
