@@ -257,6 +257,13 @@ SD.Game = {
     } else if (G.state === 'duel') {
       SD.Duel.update(G, dt, inp, inp2);
     } else if (G.state === 'photo') {
+      // either of the posse can work the camera: player two's pad can open it from the pause menu
+      if (inp2) {
+        inp = Object.assign({}, inp);
+        for (const k of ['up', 'down', 'left', 'right', 'confirm', 'back', 'pause', 'reload', 'dyn']) inp[k] = inp[k] || inp2[k];
+        if (!inp.swap) inp.swap = inp2.swap;
+        if (Math.abs(inp2.mx) + Math.abs(inp2.my) > Math.abs(inp.mx) + Math.abs(inp.my)) { inp.mx = inp2.mx; inp.my = inp2.my; }
+      }
       SD.Photo.update(G, dt, inp);
     } else if (G.state !== 'boot') {
       // either of the posse can work the menus (pause, the saloon, the end screen)
