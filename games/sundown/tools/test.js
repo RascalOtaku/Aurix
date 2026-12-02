@@ -1606,6 +1606,61 @@ function stateHash(R) {
     const tl = U.titleItems()[ai]; assert(/TODAY 321/.test(tl.right), tl.right);
   });
 
+  await test('photo mode: from the pause menu or a replay, the camera walks, every plate and frame draws, the night stands still', () => {
+    const G = SD.Game, P = SD.Photo, U = SD.UI, bl = () => SD.blankInput(), press = o => G.stepFrame(SD.DT, Object.assign(bl(), o));
+    G.init(); G.setPlayers(1); G.setMap('sundown'); SD.Ghost.set(false);
+    for (const k of ['photo.filter', 'photo.frame', 'photo.caption']) SD.store.del(k);
+    G.start('story', {}); for (let i = 0; i < 60 * 8; i++) G.stepFrame(SD.DT, bl());
+    eq(P.open(G), false, 'not while riding');
+    press({ pause: true }); eq(G.state, 'pause'); G.draw();
+    U.pauseSel = U.pauseItems().findIndex(i => i.act === 'photo'); assert(U.pauseSel > 0); press({ confirm: true });
+    eq(G.state, 'photo'); assert(G.photo && G.photo.from === 'pause');
+    const R = G.run, steps = R.steps, hp = R.p.hp, cx = G.cx, cy = G.cy;
+    for (let i = 0; i < 60; i++) press({ mx: 1, my: 0.5 });
+    eq(R.steps, steps, 'the night stands still'); eq(R.p.hp, hp);
+    assert(G.cx > cx + 50 && G.cy > cy + 20, 'the camera walked');
+    for (let i = 0; i < 600; i++) press({ mx: 1, my: 1 });
+    assert(G.cx <= R.world.w - SD.W / 2 + 1e-6 && G.cy <= R.world.h - SD.H / 2 + 1e-6, 'not off the edge of the world');
+    // every plate, every frame, words on and off
+    const g = SD.R.g, seen = new Set();
+    for (let f = 0; f < SD.PHOTO.FILTERS.length; f++) {
+      for (let r = 0; r < SD.PHOTO.FRAMES.length; r++) {
+        G.draw(); const d = g.getImageData(0, 0, SD.W, SD.H).data; let h = 0; for (let i = 0; i < d.length; i += 997) h = (h * 31 + d[i]) >>> 0; seen.add(h);
+        press({ reload: true });
+      }
+      press({ dyn: true }); G.draw(); press({ dyn: true });
+      press({ swap: 1 });
+    }
+    eq(G.photo.filter, 0, 'round the plates'); eq(G.photo.frame, 0, 'round the frames');
+    assert(seen.size >= SD.PHOTO.FILTERS.length * SD.PHOTO.FRAMES.length - 2, 'each looks different: ' + seen.size);
+    // a plate changes the picture, and the frame is not run through it
+    press({ swap: 1 }); G.draw(); const t1 = g.getImageData(SD.W / 2, SD.H / 2, 1, 1).data; press({ swap: -1 }); G.draw(); const t0 = g.getImageData(SD.W / 2, SD.H / 2, 1, 1).data;
+    assert(t1[0] !== t0[0] || t1[1] !== t0[1] || t1[2] !== t0[2], 'the tintype is not the plain picture');
+    // the words: the town, the time, the wave
+    assert(new RegExp('^SUNDOWN  //  \\d+:\\d\\d [AP]M  //  WAVE ' + R.wave + '$').test(P.caption(G)), P.caption(G));
+    const f = P.facts(G); assert(SD.PHOTO.CRIMES.includes(f.crime)); eq(f.score, R.score | 0);
+    assert(/^sundown-sundown-\d{8}-\d{6}\.png$/.test(P.fileName(G)), P.fileName(G));
+    // take it: no downloads in node, and the toast says so; the controls are not in the picture
+    press({ confirm: true }); eq(G.photo.shoot, true); G.draw(); eq(G.photo.shoot, false); eq(G.photo.taken, 1); assert(/DOES NOT WORK HERE/.test(U.msg.text)); G.draw();
+    // the choices are kept for next time, and back goes where it came from, with the camera put back
+    press({ reload: true }); press({ swap: 1 }); press({ dyn: true }); const fr = G.photo.frame, fi = G.photo.filter;
+    press({ back: true }); eq(G.state, 'pause'); eq(G.photo, null); eq(G.cx, cx); eq(G.cy, cy);
+    eq(SD.store.get('photo.frame', -1), fr); eq(SD.store.get('photo.filter', -1), fi); eq(SD.store.get('photo.caption', true), false);
+    U.pauseSel = U.pauseItems().findIndex(i => i.act === 'photo'); press({ confirm: true }); eq(G.photo.frame, fr); eq(G.photo.filter, fi); eq(G.photo.caption, false);
+    press({ pause: true }); eq(G.state, 'pause'); press({ pause: true }); eq(G.state, 'play');
+    // from a replay: R stops the tape
+    G.finish(false); G.watch(G.lastReplay, { from: 'end' }); for (let i = 0; i < 30; i++) G.stepFrame(SD.DT, bl());
+    press({ reload: true }); eq(G.state, 'photo'); eq(G.photo.from, 'replay'); assert(G.replay.paused, 'the tape stopped'); G.draw();
+    const st = G.replay.P.R.steps; for (let i = 0; i < 20; i++) press({ mx: -1 }); eq(G.replay.P.R.steps, st);
+    press({ back: true }); eq(G.state, 'replay'); G.draw();
+    // a mouse drag moves the camera and does not take a picture; a click takes one
+    press({ back: true }); G.start('story', {}); press({ pause: true }); SD.Photo.open(G);
+    const M = SD.input.mouse, c0 = G.cx; M.x = 300; M.y = 200; M.down = true; press({}); M.x = 260; press({}); M.down = false; press({});
+    assert(Math.abs(G.cx - (c0 + 40)) < 1e-6, 'dragged: ' + (G.cx - c0)); eq(G.photo.shoot, false, 'a drag is not a click');
+    M.down = true; press({}); M.down = false; press({}); eq(G.photo.shoot, true, 'a click takes it'); G.draw();
+    press({ back: true }); G.toTitle(); SD.Ghost.set(true);
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);

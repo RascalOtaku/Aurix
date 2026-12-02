@@ -97,6 +97,14 @@ TODAY'S TRAIL: 🟪🟦💀⬛⬛ 4690, SHOT DEAD ON LEG 3 STOP
 
 The wire goes to the clipboard and nowhere else; you send it.
 
+**Photo mode.** PHOTO MODE on the pause menu (or R while watching a replay) stops the night where it
+stands and hands you the camera. Walk it around with WASD, the arrows or a mouse drag, then pick a plate
+with TAB (as it was, tintype, noir, neon, daguerreotype, blood moon) and a frame with R: none, a WANTED
+poster with your score as the price on your head and a crime picked for the night, a postcard from the
+town with a stamp and a postmark, or the cover of a half-dime novel. Q puts the words on or takes them
+off. ENTER or a click takes it, and the picture saves as a PNG at three times the size, with no hints
+on it. Your plate, frame and words are remembered for next time.
+
 **The ghost of your best.** Ride a town you have a best night on, under the same rules, and that night
 rides with you: a pale gunslinger marked BEST, step for step where you went last time, and a line under
 your score that says how far ahead or behind you are (VS BEST +280). It is your saved best replay,
@@ -252,6 +260,7 @@ static/games/sundown/
   js/25-feud.js     bad blood: the outlaw who shot you dead, his name, his tricks, his poster and Boot Hill
   js/26-novel.js    the dime novel: reads a night for its moments and prints them as chapters
   js/27-almanac.js  the Daily: today's town and trail, the almanac calendar, the streak and the wire
+  js/28-photo.js    photo mode: the free camera, the six plates, the four frames and the saved picture
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
@@ -276,7 +285,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 83 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 84 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse

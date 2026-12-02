@@ -316,7 +316,7 @@ SD.UI = {
     if (X.attract) { if (((t * 1.5) | 0) % 2) R.text('PRESS ANY KEY', SD.W / 2, 92, { align: 'center', scale: 2, color: 'y' }); R.text(info, SD.W / 2, y - 14, { align: 'center', color: 'd' }); return; }
     if (!P.done) {
       const hint = Run.steps < 300 || X.paused;   // the controls show at the start and while paused; the rest of the time, what this is
-      R.text(hint ? 'SPACE PAUSE  //  LEFT/RIGHT SPEED  //  DOWN NEXT WAVE  //  ESC BACK' : info, SD.W / 2, y - 14, { align: 'center', color: P.drift != null && !hint ? 'o' : 'd', alpha: 0.85 });
+      R.text(hint ? 'SPACE PAUSE  //  LEFT/RIGHT SPEED  //  DOWN NEXT WAVE  //  R PHOTO  //  ESC BACK' : info, SD.W / 2, y - 14, { align: 'center', color: P.drift != null && !hint ? 'o' : 'd', alpha: 0.85 });
       return;
     }
     // the end of the tape
@@ -717,7 +717,7 @@ SD.UI = {
   pauseItems() {
     const v = SD.audio.vol, pct = x => Math.round(x * 100) + '%';
     return [{ label: 'RESUME', act: 'resume' }, { label: 'MUSIC', act: 'music', right: '< ' + pct(v.music) + ' >' }, { label: 'SOUND', act: 'sfx', right: '< ' + pct(v.sfx) + ' >' },
-      { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' }].concat(SD.Game.mode === 'trail'
+      { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' }, { label: 'PHOTO MODE', act: 'photo', right: 'FRAME THE NIGHT' }].concat(SD.Game.mode === 'trail'
       ? [{ label: 'GIVE UP THE TRAIL', act: 'giveup' }]   // no restarting a leg: the trail is ridden once
       : [{ label: 'RESTART RUN', act: 'restart' }, { label: 'QUIT TO TITLE', act: 'quit' }]);
   },
@@ -733,6 +733,7 @@ SD.UI = {
     if (go < 0) return;
     const a = items[go].act; SD.audio.play('select');
     if (a === 'resume') G.state = 'play';
+    else if (a === 'photo') SD.Photo.open(G);
     else if (a === 'music' || a === 'sfx') vol(a === 'music' ? 'music' : 'sfx', SD.audio.vol[a === 'music' ? 'music' : 'sfx'] >= 1 ? -1 : 0.1);
     else if (a === 'ghost') SD.Ghost.set(!SD.Ghost.on());   // off hides it now; on brings it back if this night has one
     else if (a === 'restart') G.start(G.mode);
@@ -743,9 +744,10 @@ SD.UI = {
     const R = SD.R; this.hits = [];
     this.shade(0.6);
     R.text('PAUSED', SD.W / 2, 92, { align: 'center', scale: 2, color: 'y' });
-    R.panel(SD.W / 2 - 110, 124, 220, 113, { corner: '#ffd166' });
-    this.list(this.pauseItems(), this.pauseSel, SD.W / 2 - 94, 134, { w: 196, lh: 17 });
-    R.text(SD.TIPS[(SD.Game.run.wave + 2) % SD.TIPS.length], SD.W / 2, 250, { align: 'center', color: 'd' });
+    const items = this.pauseItems(), h = items.length * 17 + 11;
+    R.panel(SD.W / 2 - 110, 124, 220, h, { corner: '#ffd166' });
+    this.list(items, this.pauseSel, SD.W / 2 - 94, 134, { w: 196, lh: 17 });
+    R.text(SD.TIPS[(SD.Game.run.wave + 2) % SD.TIPS.length], SD.W / 2, 124 + h + 13, { align: 'center', color: 'd' });
   },
 
   /* ------------------------------------------------------------------ the Last Chance Saloon */
