@@ -27,14 +27,16 @@ SD.DUEL = { WINS: 2, SIGHT: 2.6, CHEST: [0.4, 0.6], HEAD: [0.8, 0.92], RECOCK: 0
 
 SD.Duel = {
   opp(id) { return SD.DUELISTS.find(d => d.id === id) || null; },
+  foe(D) { return D.shadow || this.opp(D.opp); },              // who stands across the street: a rival, or your shadow as it was when the duel began
   index(id) { return SD.DUELISTS.findIndex(d => d.id === id); },
   beaten() { return SD.store.get('duel.beat', 0); },          // how far up the ladder you have shot
-  open(id) { return this.index(id) <= this.beaten(); },
+  open(id) { return id === 'shadow' ? SD.Shadow.ready() : this.index(id) <= this.beaten(); },
   bestDraw() { const v = SD.store.get('duel.draw', null); return typeof v === 'number' && v > 0 ? v : null; },   // the quickest winning draw, in ms (null: none yet)
-  // o: { opp: id, or null for two players; seed }
+  // o: { opp: id, or null for two players; seed; self: a shadow profile (else the one in the store) }
   make(o) {
     const D = { v: 1, opp: o.opp || null, np: o.opp ? 1 : 2, seed: o.seed >>> 0, rng: SD.makeRng(o.seed >>> 0), round: 0, wins: [0, 0],
       phase: 'intro', t: 0, prev: [true, true], ev: [], done: false, won: null, quick: null, rounds: [] };
+    if (o.opp === 'shadow') D.shadow = SD.Shadow.duelist(o.self);
     return D;
   },
   // the sight, s seconds after the draw: rises from the hip to over the head and back, swaying
@@ -46,7 +48,7 @@ SD.Duel = {
     return null;
   },
   newRound(D) {
-    const r = D.rng, O = this.opp(D.opp);
+    const r = D.rng, O = this.foe(D);
     D.phase = 'stand'; D.t = 0; D.round++;
     const t1 = r.range(1.0, 1.7), t2 = t1 + r.range(0.9, 1.6), t3 = t2 + r.range(0.8, 2.4);
     D.tolls = [t1, t2, t3]; D.tolled = 0; D.drawT = null;
@@ -57,10 +59,11 @@ SD.Duel = {
     D.feints.sort((a, b) => a.t - b.t);
     D.sides = [0, 1].map(() => ({ drawn: null, s0: null, sway: { a: r.range(0.25, 0.6), w: r.range(5, 9), p: r.range(0, 6.28) }, shots: [], hit: null, foul: false }));
     if (O) { // the rival: when the iron comes up, when each shot goes, and whether it lands (all rolled now)
-      const rv = D.sides[1], draw = r.range(O.react[0], O.react[1]);
-      rv.plan = []; let at = draw + r.range(O.aim[0], O.aim[1]);
+      const rv = D.sides[1], sp = O.shadow ? SD.Shadow.plan(O, r) : null, draw = sp ? sp.draw : r.range(O.react[0], O.react[1]);
+      rv.plan = []; let at = draw + (sp ? sp.aim : r.range(O.aim[0], O.aim[1]));
       for (let i = 0; i < 4; i++) { rv.plan.push({ at, hit: r() < O.acc }); at += SD.DUEL.RECOCK + r.range(0, 0.15); }
       rv.planDraw = draw;
+      if (O.shadow) rv.jumpAt = SD.Shadow.jump(O, r, D.feints, t3);   // you jump the bell sometimes, so it does too
     }
     D.ev.push({ k: 'round', n: D.round });
   },
@@ -78,6 +81,8 @@ SD.Duel = {
       if (D.tolled >= 3) { D.phase = 'draw'; D.drawT = D.t; D.ev.push({ k: 'draw' }); }
       else {
         for (const i of people) if (press[i]) { D.sides[i].foul = true; D.ev.push({ k: 'foul', side: i }); return this.settle(D, 1 - i, 'foul'); }
+        const rv = D.sides[1];
+        if (rv.jumpAt != null && D.t >= rv.jumpAt) { rv.foul = true; D.ev.push({ k: 'foul', side: 1 }); return this.settle(D, 0, 'foul'); }
         return;
       }
     }
@@ -102,6 +107,8 @@ SD.Duel = {
   },
   settle(D, win, how) {
     const R = { round: D.round, win, how, draw: D.sides.map(S => S.drawn), shot: D.sides.map(S => { const h = S.shots.find(x => x.hit); return h ? h.at : null; }) };
+    const Y = D.sides[0];   // what your shadow learns from: your shots, and whether a feint had just gone when you jumped
+    R.you = { shots: Y.shots.length, hits: Y.shots.filter(x => x.hit).length, foul: Y.foul, flinch: Y.foul && D.feints.some(f => f.fired && D.t - f.t < SD.SHADOW.FLINCH) };
     D.rounds.push(R); D.last = R;
     if (win >= 0) D.wins[win]++;
     if (win === 0 && R.draw[0] != null) D.quick = D.quick == null ? R.draw[0] : Math.min(D.quick, R.draw[0]);
@@ -114,8 +121,9 @@ SD.Duel = {
   // what a finished duel earns: the next rival, a quicker draw, feats (live play only)
   record(D) {
     if (!D.done || D.np !== 1) return {};
-    const out = { opened: null, best: false };
-    if (D.won) {
+    const out = { opened: null, best: false }, knew = SD.Shadow.ready();
+    if (D.won && D.opp === 'shadow') SD.Ledger.award('mirror');
+    else if (D.won) {
       const i = this.index(D.opp);
       if (i === this.beaten()) {   // the street only opens in order
         SD.store.set('duel.beat', i + 1); if (SD.DUELISTS[i + 1]) out.opened = SD.DUELISTS[i + 1].name; }
@@ -123,6 +131,8 @@ SD.Duel = {
     }
     for (const R of D.rounds) if (R.win === 0 && R.draw[0] != null && R.draw[0] < 0.2) SD.Ledger.award('sub200');
     if (D.won && D.quick != null) { const ms = Math.round(D.quick * 1000), b = this.bestDraw(); if (b == null || ms < b) { SD.store.set('duel.draw', ms); out.best = true; } }
+    out.learned = SD.Shadow.learn(D);
+    if (!knew && SD.Shadow.ready()) out.shadow = true;   // it has seen enough: it is on the street now
     return out;
   },
   ms(s) { return s == null ? '--' : (s).toFixed(3).replace(/^0/, '') + 'S'; },
@@ -131,7 +141,7 @@ SD.Duel = {
 /* ---------- the game side: start, step, sound, end ---------- */
 Object.assign(SD.Duel, {
   start(G, opp, seed) {
-    const O = this.opp(opp), mapId = O ? O.map : G.mapId;
+    const O = opp === 'shadow' ? SD.Shadow.duelist() : this.opp(opp), mapId = O ? O.map : G.mapId;
     G.quiet = true; G.run = new SD.Run({ mode: 'story', seed: 1864, map: mapId }); G.quiet = false;  // the street, as a backdrop
     const T = G.run.map.title; G.cx = T.x; G.cy = T.y;
     G.duel = this.make({ opp, seed: seed == null ? (SD.fx() * 4294967296) >>> 0 : seed });
@@ -164,7 +174,7 @@ Object.assign(SD.Duel, {
       if (e.k === 'toll') A.play('bell');
       else if (e.k === 'draw') { A.play('bell'); D.fx.push({ k: 'draw', t: 0, life: 0.7 }); }
       else if (e.k === 'drawn') A.play('lever', 0.6);
-      else if (e.k === 'shot') { A.play(e.side === 1 && D.opp && SD.Duel.opp(D.opp).era === '2089' ? 'droneShot' : 'revolver'); if (!e.hit) A.play('ricochet', 0.6); D.fx.push({ k: 'flash', side: e.side, t: 0, life: 0.12 }); }
+      else if (e.k === 'shot') { A.play(e.side === 1 && D.opp && SD.Duel.foe(D).era === '2089' ? 'droneShot' : 'revolver'); if (!e.hit) A.play('ricochet', 0.6); D.fx.push({ k: 'flash', side: e.side, t: 0, life: 0.12 }); }
       else if (e.k === 'feint') { D.fx.push({ k: e.kind, t: 0, life: e.kind === 'tumble' ? 2.4 : e.kind === 'crow' ? 1.8 : 0.6 }); A.play(e.kind === 'dravv' || e.kind === 'blink' ? 'glitch' : e.kind === 'drone' ? 'deploy' : e.kind === 'hymn' ? 'blip' : 'click', 0.5); }
       else if (e.k === 'foul') A.play('deny');
       else if (e.k === 'settle') { if (e.win >= 0) { A.play('die'); SD.R.shake(5); } }
@@ -174,9 +184,10 @@ Object.assign(SD.Duel, {
   },
   leave(G, again) {
     const D = G.duel, opp = D && D.opp; G.duel = null;
-    if (again && D && (D.np === 2 || !D.won)) return this.start(G, opp);   // shot down, or a friend: straight back into the street
+    if (again && D && (D.np === 2 || !D.won || opp === 'shadow')) return this.start(G, opp);   // shot down, a friend, or yourself: straight back into the street
+    if (opp === 'shadow') { G.toTitle(); SD.UI.openDuels('shadow'); return; }
     G.toTitle(); SD.UI.openDuels(again && opp ? (D.won && SD.DUELISTS[this.index(opp) + 1] ? SD.DUELISTS[this.index(opp) + 1].id : opp) : opp);
-    if (D && D.np === 2) SD.UI.duelSel = SD.DUELISTS.length;   // back on the friend row
+    if (D && D.np === 2) SD.UI.duelSel = this.rows(G).length - 1;   // back on the friend row
   },
 });
 
@@ -184,9 +195,9 @@ Object.assign(SD.Duel, {
 Object.assign(SD.Duel, {
   SPOT: { y: 262, x: [150, 490] },
   figure(D, side) { // which sheet stands on each side, how big, and which way it faces
-    const O = D.opp && side === 1 ? this.opp(D.opp) : null;
+    const O = D.opp && side === 1 ? this.foe(D) : null;
     const sheet = O ? O.sheet : 'Prospector', scale = 2.4 * (O && O.big || 1), sh = SD.assets.sheet(sheet + 'Idle') || SD.assets.sheet(sheet);
-    return { sheet, hue: !O && side === 1 ? ['#3ff0ff', 0.2] : null, scale, row: side ? 2 : 6, x: this.SPOT.x[side], y: this.SPOT.y, h: (sh ? sh.ay - (sh.top || 0) : 50) * scale };
+    return { sheet, hue: !O && side === 1 ? ['#3ff0ff', 0.2] : O && O.shadow ? ['#7a3aff', 0.35] : null, shade: !!(O && O.shadow), scale, row: side ? 2 : 6, x: this.SPOT.x[side], y: this.SPOT.y, h: (sh ? sh.ay - (sh.top || 0) : 50) * scale };
   },
   // where a sight at height h (0 the hip, 1 over the hat) sits on a gunslinger of height H
   sightY(F, h) { return F.y - (0.25 + h * 0.75) * F.h; },
@@ -195,7 +206,7 @@ Object.assign(SD.Duel, {
     U.hits = [];
     R.rect(0, 0, SD.W, SD.H, '#1a0c04', 0.42);
     R.rect(0, 0, SD.W, 30, '#000', 0.85); R.rect(0, SD.H - 30, SD.W, 30, '#000', 0.85);   // letterbox
-    const O = D.opp ? this.opp(D.opp) : null, name = [D.np === 2 ? 'PLAYER ONE' : 'YOU', O ? O.name : 'PLAYER TWO'];
+    const O = D.opp ? this.foe(D) : null, name = [D.np === 2 ? 'PLAYER ONE' : 'YOU', O ? O.name : 'PLAYER TWO'];
     // the two gunslingers; the loser of the last round crumples
     for (const side of [0, 1]) {
       const F = this.figure(D, side), lost = D.phase === 'result' && D.last && D.last.win === 1 - side || D.phase === 'over' && D.wins[1 - side] >= SD.DUEL.WINS;
@@ -205,10 +216,11 @@ Object.assign(SD.Duel, {
       const o = { scale: F.scale, shadow: 14 * F.scale / 2.4 };
       if (F.hue) o.hue = F.hue;
       if (lost) o.alpha = 0.5;
+      if (F.shade) o.alpha = (o.alpha == null ? 1 : o.alpha) * (0.72 + 0.08 * Math.sin(t * 3));   // never quite solid
       if (blink) o.alpha = (Math.floor(t * 30) % 2) ? 0.2 : 0.9;
       R.drawSprite(idle, F.row, col, R.cam.x + F.x + twitch + (lost ? (side ? 10 : -10) : 0), R.cam.y + F.y + (lost ? 6 : 0), o);
       if (D.fx.some(f => f.k === 'flash' && f.side === side)) R.glow('muzzle', R.cam.x + F.x + (side ? -26 : 26), R.cam.y + F.y - 52 * F.scale / 2.4, 0.9, 1);
-      R.text(name[side], F.x, F.y + 18, { align: 'center', color: side ? (O ? 'r' : 'c') : 'y' });
+      R.text(name[side], F.x, F.y + 18, { align: 'center', color: side ? (O ? (O.shadow ? 'm' : 'r') : 'c') : 'y' });
       for (let k = 0; k < SD.DUEL.WINS; k++) { const x = F.x - 10 + k * 20, y = F.y + 32; R.rect(x - 5, y, 10, 10, '#000', 0.6); if (D.wins[side] > k) R.rect(x - 4, y + 1, 8, 8, side ? '#ff4d4d' : '#ffd166'); }
     }
     // feints that are not on the gunslingers themselves
@@ -235,7 +247,7 @@ Object.assign(SD.Duel, {
     // words: who they are, what happened, what to do
     if (D.phase === 'intro') {
       R.rect(0, 50, SD.W, 112, '#000', 0.5);
-      U.bigText(O ? O.name : 'A FRIEND, AT NOON', SD.W / 2, 64, O ? 'r' : 'c', 2, 'center');
+      U.bigText(O ? O.name : 'A FRIEND, AT NOON', SD.W / 2, 64, O ? (O.shadow ? 'm' : 'r') : 'c', 2, 'center');
       if (O) SD.wrap(O.line, 70).forEach((l, n) => R.text(l, SD.W / 2, 112 + n * 12, { align: 'center', color: 'w' }));
       R.text('BEST OF THREE', SD.W / 2, 150, { align: 'center', color: 'd' });
     } else if (D.phase === 'stand') {
@@ -257,8 +269,10 @@ Object.assign(SD.Duel, {
         if (D.np === 1 && D.quick != null) lines.push('QUICKEST DRAW ' + this.ms(D.quick) + (N.best ? '  //  YOUR BEST' : ''));
         if (N.opened) lines.push('NEXT ON THE STREET: ' + N.opened);
         if (D.won && D.opp === 'marshal') lines.push('NOBODY IN TWO CENTURIES IS QUICKER');
+        if (O && O.shadow) lines.push(D.won ? 'YOU WERE QUICKER THAN YOU USED TO BE' : 'IT WAS ONLY EVER AS QUICK AS YOU');
+        if (N.shadow) lines.push('SOMETHING HAS BEEN WATCHING YOU DRAW. IT IS ON THE STREET NOW.');
         lines.forEach((l, n) => R.text(l, SD.W / 2, 124 + n * 12, { align: 'center', color: n ? 'c' : 'g' }));
-        const a = D.np === 2 || !D.won ? 'AGAIN' : N.opened ? 'TO THE NEXT' : 'BACK TO THE STREET';
+        const a = D.np === 2 || !D.won || (O && O.shadow) ? 'AGAIN' : N.opened ? 'TO THE NEXT' : 'BACK TO THE STREET';
         R.text('ENTER ' + a, SD.W / 2 - 12, SD.H - 19, { align: 'right', color: 'y' }); U.hitbox(SD.W / 2 - 12 - R.textWidth('ENTER ' + a) - 4, SD.H - 23, R.textWidth('ENTER ' + a) + 8, 16, 201);
         R.text('//  ESC LEAVE', SD.W / 2 + 4, SD.H - 19, { color: 'd' }); U.hitbox(SD.W / 2, SD.H - 23, R.textWidth('//  ESC LEAVE') + 8, 16, 202);
       } else {
@@ -277,7 +291,8 @@ Object.assign(SD.Duel, {
 
 /* ---------- the ladder: who is on the street, and who you have shot ---------- */
 Object.assign(SD.Duel, {
-  rows(G) { const r = SD.DUELISTS.map(d => ({ id: d.id })); if (G.players === 2) r.push({ id: null }); return r; },
+  rows(G) { const r = SD.DUELISTS.map(d => ({ id: d.id })); r.push({ id: 'shadow' }); if (G.players === 2) r.push({ id: null }); return r; },
+  row(id) { return this.rows({ players: 1 }).findIndex(r => r.id === id); },   // where a gunslinger stands on the ladder (the friend's row is always last)
   updateLadder(G, inp) {
     const U = SD.UI, rows = this.rows(G);
     U.duelSel = U.nav(inp, rows.length, Math.min(U.duelSel || 0, rows.length - 1));
@@ -286,8 +301,35 @@ Object.assign(SD.Duel, {
     if (hov >= 0 && hov < rows.length) U.duelSel = hov;
     if (!(inp.confirm || hit >= 0 && hit < rows.length)) return;
     const row = rows[U.duelSel];
+    if (row.id === 'shadow' && !this.open('shadow')) { SD.audio.play('deny'); U.toast('DRAW ' + SD.Shadow.left() + ' MORE TIME' + (SD.Shadow.left() === 1 ? '' : 'S') + ' ON THE STREET', 'o'); return; }
     if (row.id && !this.open(row.id)) { SD.audio.play('deny'); U.toast('SHOOT ' + SD.DUELISTS[this.index(row.id) - 1].name + ' FIRST', 'o'); return; }
     this.start(G, row.id);
+  },
+  // the shadow's page: what it has learned of you, in your own numbers
+  drawShadow(G, d, open, PX, PY, PW, PH) {
+    const R = SD.R, S = SD.Shadow, P = S.self(), tx = PX + 120;
+    const o = { scale: 2, shadow: 12, alpha: open ? 0.75 + 0.08 * Math.sin(G.t * 3) : 0.25, hue: ['#7a3aff', 0.35] };
+    R.drawSprite(SD.assets.sheet('ProspectorIdle') ? 'ProspectorIdle' : 'Prospector', 2, Math.floor(G.t * 5) % 4, R.cam.x + PX + 60, R.cam.y + PY + PH - 24, o);
+    if (!open) {
+      R.text('NOT YET.', tx, PY + 12, { color: 'm' });
+      SD.wrap('SOMETHING ON THE STREET IS WATCHING HOW YOU DRAW. STAND IN ' + S.left() + ' MORE ROUND' + (S.left() === 1 ? '' : 'S') + ' AGAINST ANYONE AND IT WILL KNOW YOU WELL ENOUGH TO STEP OUT.', 30).forEach((l, n) => R.text(l, tx, PY + 32 + n * 11, { color: 'w' }));
+      R.rect(tx, PY + PH - 26, PW - 134, 4, '#000', 0.6); R.rect(tx, PY + PH - 26, (PW - 134) * S.seen() / SD.SHADOW.NEED, 4, '#c06bff');
+      return;
+    }
+    R.text('YOUR SHADOW', tx, PY + 12, { color: 'm' });
+    R.text('SEEN YOU DRAW ' + d.seen + ' TIMES', tx, PY + 26, { color: 'd' });
+    const md = S.median(d.draws), ma = S.median(d.aims), rows = [
+      ['DRAWS IN', this.ms(md)], ['ON THE HEART IN', this.ms(ma)], ['SHOTS THAT LAND', Math.round(d.acc * 100) + '%'],
+      ['JUMPS THE BELL', Math.round(d.jump * 100) + '%'],
+    ];
+    if (P.f && d.flinch >= 0.5) rows.push(['MOSTLY AT A FEINT', '']);
+    rows.forEach(([k, v], n) => { R.text(k, tx, PY + 46 + n * 13, { color: v ? 'w' : 'd' }); R.text(v, PX + PW - 12, PY + 46 + n * 13, { align: 'right', color: 'y' }); });
+    // every draw it remembers, as a mark on a strip from quick to slow; the newest is brightest
+    const sx = tx, sw = PW - 134, sy = PY + 124, lo = 0.12, hi = 0.8;
+    R.rect(sx, sy, sw, 1, '#5a3a80');
+    d.draws.forEach((v, n) => { const x = sx + sw * SD.clamp((v - lo) / (hi - lo), 0, 1); R.rect(x, sy - 4, 1, 9, '#c06bff', 0.25 + 0.75 * (n + 1) / d.draws.length); });
+    R.text('QUICK', sx, sy + 8, { color: 'd' }); R.text('SLOW', sx + sw, sy + 8, { align: 'right', color: 'd' });
+    R.text(P.won || P.lost ? 'YOU ' + P.won + '  //  IT ' + P.lost : 'IT HAS NEVER BEEN OUTDRAWN', tx, PY + PH - 22, { color: P.won > P.lost ? 'g' : 'o' });
   },
   drawLadder(G) {
     const R = SD.R, U = SD.UI, rows = this.rows(G), sel = Math.min(U.duelSel || 0, rows.length - 1);
@@ -295,16 +337,23 @@ Object.assign(SD.Duel, {
     R.text('THE STREET, TWO CENTURIES OF IT.  ' + Math.min(this.beaten(), SD.DUELISTS.length) + '/' + SD.DUELISTS.length + ' SHOT' + (this.bestDraw() != null ? '  //  QUICKEST DRAW ' + this.ms(this.bestDraw() / 1000) : ''), SD.W / 2, 70, { align: 'center', color: 'd' });
     const X = 26, Y = 88, Wd = 270, rh = 22;
     rows.forEach((row, i) => {
-      const y = Y + i * rh, on = i === sel, d = row.id && this.opp(row.id), open = !row.id || this.open(row.id), beat = row.id && this.index(row.id) < this.beaten();
+      const y = Y + i * rh, on = i === sel, me = row.id === 'shadow', d = row.id && !me && this.opp(row.id), open = !row.id || this.open(row.id), beat = d && this.index(row.id) < this.beaten();
+      if (me) {   // the last row: the one gunslinger who is not on any poster
+        R.panel(X, y, Wd, rh - 3, { edge: on ? '#c06bff' : '#3a2a50', alpha: 0.8 }); if (on) R.rect(X + 1, y + 1, Wd - 2, rh - 5, '#c06bff', 0.1);
+        R.text((i + 1) + '. ' + (open ? 'YOUR SHADOW' : '. . .'), X + 8, y + 6, { color: !open ? 'd' : 'm' });
+        const P = SD.Shadow.self(); R.text(open ? (P.won || P.lost ? P.won + '-' + P.lost : 'YOU') : SD.Shadow.seen() + '/' + SD.SHADOW.NEED, X + Wd - 8, y + 6, { align: 'right', color: 'd' });
+        U.hitbox(X, y, Wd, rh - 3, i); return;
+      }
       R.panel(X, y, Wd, rh - 3, { edge: on ? '#ffd166' : '#5a4030', alpha: 0.8 }); if (on) R.rect(X + 1, y + 1, Wd - 2, rh - 5, '#ffd166', 0.1);
       R.text(row.id ? (i + 1) + '. ' + (open ? d.name : '? ? ?') : 'A FRIEND ON THE OTHER PAD', X + 8, y + 6, { color: !open ? 'd' : on ? 'y' : 'w' });
       R.text(row.id ? (beat ? 'SHOT' : open ? (d.era === '2089' ? '2089' : d.era === 'seam' ? 'SEAM' : '1864') : '') : 'TWO PLAYERS', X + Wd - 8, y + 6, { align: 'right', color: beat ? 'g' : 'd' });
       U.hitbox(X, y, Wd, rh - 3, i);
     });
     // the one picked, standing in the street
-    const row = rows[sel], d = row.id && this.opp(row.id), open = !row.id || this.open(row.id), PX = 316, PY = 88, PW = SD.W - PX - 26, PH = rows.length * rh - 3;
-    R.panel(PX, PY, PW, PH, { alpha: 0.85, edge: '#7a5530' });
-    if (d && open) {
+    const row = rows[sel], me = row.id === 'shadow', d = row.id && (me ? SD.Shadow.duelist() : this.opp(row.id)), open = !row.id || this.open(row.id), PX = 316, PY = 88, PW = SD.W - PX - 26, PH = rows.length * rh - 3;
+    R.panel(PX, PY, PW, PH, { alpha: 0.85, edge: me ? '#5a3a80' : '#7a5530' });
+    if (me) this.drawShadow(G, d, open, PX, PY, PW, PH);
+    else if (d && open) {
       R.drawSprite(SD.assets.sheet(d.sheet + 'Idle') ? d.sheet + 'Idle' : d.sheet, 2, Math.floor(G.t * 5) % 4, R.cam.x + PX + 60, R.cam.y + PY + PH - 24, { scale: 2 * (d.big || 1), shadow: 12 });
       const tx = PX + 120;
       R.text(d.name, tx, PY + 12, { color: 'r' });
