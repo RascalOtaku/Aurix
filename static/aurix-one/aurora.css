@@ -1,0 +1,141 @@
+/* Aurora Workspace for Aurix One. Load AFTER existing app styles.
+   Presentation only. Remove this stylesheet link to roll back.
+   Existing inline appearance settings retain precedence over these defaults. */
+:root {
+  color-scheme: dark;
+  --bg: #0c0e13;
+  --panel: #12161e;
+  --panel2: #181e28;
+  --ink: #e9ecf3;
+  --soft: #b7bdcc;
+  --dim: #a0a8ba;
+  --hot: #4fd1c5;
+  --hot2: #b8a2fb;
+  --ok: #58d6a4;
+  --warn: #f5c26b;
+  --bad: #f2777f;
+  --line: #354153;
+  --line2: #29313f;
+  --head: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --aurora-radius: 14px;
+}
+html, body { background: var(--bg); color: var(--ink); font-family: var(--sans); }
+body { font-size: 14px; }
+::selection { background: #4fd1c544; color: var(--ink); }
+* { scrollbar-color: #49556b transparent; }
+#stage { background: radial-gradient(ellipse at 90% 0, #a78bfa09, transparent 55%), var(--bg); }
+#rail { background: linear-gradient(180deg, #141922, var(--bg)); border-color: var(--line2); gap: 4px; }
+#rail .brand { font: 700 17px/1.3 var(--sans); letter-spacing: .15em; border-color: var(--line2); }
+#rail .brand .sigil { filter: none; }
+#rail a { font: 500 13px/1.4 var(--sans); letter-spacing: 0; text-transform: none; border-radius: 9px; color: var(--soft); }
+#rail a:hover { color: var(--ink); border-color: var(--line); background: #ffffff08; }
+#rail a.on { color: var(--ink); background: #4fd1c512; border-color: #4fd1c54d; box-shadow: inset 3px 0 0 var(--hot); }
+#rail a.on i { color: var(--hot); }
+#top { background: var(--bg); border-color: var(--line2); }
+#top #ptitle { font: 650 21px/1.25 var(--sans); text-transform: none; letter-spacing: -.025em; }
+#top #pstat { font: 500 11px/1.5 var(--sans); letter-spacing: 0; }
+#top #pstat b { letter-spacing: 0; }
+#top #pstat b::before { box-shadow: none; animation: none; }
+body::after { background: none; }
+#view .pane { font-family: var(--sans); }
+#view .pane h2 { font: 650 20px/1.35 var(--sans); text-transform: none; letter-spacing: -.02em; }
+#view .pane h4 { font: 600 12px/1.5 var(--sans); letter-spacing: .015em; text-transform: none; }
+#view .card, #view .stat {
+  border-radius: var(--aurora-radius);
+  border-color: var(--line);
+  background: linear-gradient(145deg, var(--panel2), var(--panel));
+  box-shadow: 0 6px 20px #00000020;
+}
+#view .card:hover { border-color: #56627a; box-shadow: 0 8px 24px #00000030; }
+#view .card::before, #view .p-home .bcard::before { content: none; }
+#view .card h3 { font: 650 18px/1.35 var(--sans); letter-spacing: -.02em; text-transform: none; }
+#view .big, #view .stat .val { font-family: var(--sans); font-weight: 650; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+#view .stat .lbl { font: 550 12px/1.4 var(--sans); letter-spacing: 0; text-transform: none; }
+#view .pane p { line-height: 1.7; }
+#view .btn, #view .pl-filter, #view .pl-refresh {
+  border-radius: 8px; border-color: #64748b;
+  background: #ffffff04; color: var(--ink);
+  font: 600 12px/1.4 var(--sans); letter-spacing: 0; text-transform: none;
+}
+#view .btn:hover:not(:disabled), #view .pl-filter:hover:not(:disabled), #view .pl-refresh:hover:not(:disabled) {
+  background: #4fd1c516; border-color: var(--hot); color: var(--ink);
+}
+#view .btn.pri, #view .btn[aria-pressed=true] { background: var(--hot); border-color: var(--hot); color: #0c1718; }
+#view .btn.pri:hover:not(:disabled), #view .btn[aria-pressed=true]:hover:not(:disabled) { background: #82e2d9; color: #0c1718; }
+#view :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select) {
+  background-color: var(--bg); color: var(--ink); border-color: #64748b; border-radius: 8px;
+  font-family: var(--sans);
+}
+#view input::placeholder, #view textarea::placeholder { color: var(--dim); opacity: 1; }
+#view :is(input[type=checkbox], input[type=radio]) { accent-color: var(--hot); }
+#view .tag { border-radius: 5px; color: var(--hot2); border-color: #b8a2fb66; background: #a78bfa0c; letter-spacing: .035em; }
+#view .tag.ok { color: var(--ok); border-color: #58d6a466; background: #58d6a40c; }
+#view .tag.warn { color: var(--warn); border-color: #f5c26b66; background: #f5c26b0c; }
+#view .tag.unk { color: var(--dim); border-color: var(--line); background: transparent; }
+#view .note { background: #4fd1c509; border-color: var(--hot); border-radius: 0 10px 10px 0; color: var(--soft); }
+#view .meter { background: var(--line2); border-radius: 6px; }
+#view .meter b { border-radius: inherit; }
+/* Error is a semantic color, independent of the app's accent. */
+#view .bad, #top #pstat.bad b { color: var(--bad); }
+#view .tag.bad { border-color: #f2777f66; background: #f2777f0c; }
+#view .dot.bad, #view .meter.bad b { background: var(--bad); box-shadow: none; }
+#view .pl-refined .pl-metric { background: var(--panel); border-color: var(--line); }
+#view .pl-refined .pl-card { background: linear-gradient(145deg, var(--panel2), var(--panel)); }
+#view .pl-refined .pl-filter[aria-pressed=true] { background: #4fd1c516; color: var(--ink); border-color: var(--hot); }
+#view .pl-refined .pl-metric strong { font-family: var(--sans); letter-spacing: -.04em; }
+/* Keep the board's existing absolute layout, drag behavior and card dimensions. */
+#view .p-home { background: radial-gradient(ellipse at 32% 28%, #4fd1c50b, transparent 55%), radial-gradient(ellipse at 85% 75%, #a78bfa0c, transparent 55%), var(--bg); }
+#view .p-home .bcard { border-color: var(--line); border-radius: 10px; background: #12161ef5; box-shadow: 0 6px 24px #00000030; }
+#view .p-home .bcard:hover { border-color: #64748b; }
+#view .p-home .bcard.lit { border-color: var(--hot); box-shadow: 0 0 0 1px var(--hot), 0 0 24px #4fd1c522; }
+#view .p-home .bcard.drag { box-shadow: 0 10px 28px #00000070; }
+#view .p-home .bcard h3 { font: 650 14px/1.3 var(--sans); text-transform: none; letter-spacing: -.01em; }
+#view .p-home .bcard p { color: var(--soft); }
+#view .p-home .k { color: var(--dim); letter-spacing: .06em; }
+#view .p-home .chip, #view .p-home .mini { border-radius: 7px; background: var(--panel); color: var(--soft); letter-spacing: .02em; }
+#view .p-home .chip.on { color: var(--ink); border-color: var(--hot); }
+#view .p-home .ask { border-radius: 12px; border-color: #64748b; background: var(--panel); }
+#view .p-home .ask input { background: transparent; border-radius: 12px 0 0 12px; }
+#view .p-home .ask button { color: #0c1718; }
+#view .p-home .ask button.mic { color: var(--hot2); background: transparent; }
+#view .p-home .ask button.mic.on { background: var(--hot); color: #0c1718; }
+#view .p-home .stage, #view .p-home .fc { background: var(--panel); border-radius: 12px; box-shadow: 0 16px 50px #00000060; }
+/* Desktop sheets retain their geometry, stacking and scroll ownership. */
+#view .sheet { background: var(--bg); border-color: var(--line); border-radius: 16px; box-shadow: 0 18px 60px #00000080; }
+#view .sheet .sheet-bar { background: var(--panel); border-radius: 16px 16px 0 0; border-color: var(--line2); }
+#view .sheet .sheet-bar b { font: 650 15px/1.4 var(--sans); letter-spacing: 0; text-transform: none; }
+#view .sheet .sheet-x { background: #ffffff05; color: var(--soft); border-color: #64748b; border-radius: 7px; font: 600 12px/1.4 var(--sans); text-transform: none; letter-spacing: 0; }
+#view .sheet .sheet-x:hover { background: #4fd1c512; border-color: var(--hot); color: var(--ink); }
+/* The Library keeps its editorial hierarchy and verified-download controls. */
+#view .lib-page { --lib-bg: var(--bg); --lib-surface: var(--panel); --lib-edge: var(--line); --lib-ink: var(--ink); --lib-muted: var(--soft); --lib-gold: var(--hot2); background: var(--bg); }
+#view .lib-page .lib-card { background: linear-gradient(145deg, var(--panel2), var(--panel)); }
+#view .lib-page .lib-file-cover { background: radial-gradient(circle at 90% 30%, #a78bfa12, transparent 65%), var(--panel); }
+#view .lib-page .lib-file-cover b { color: var(--hot2); }
+#view .lib-page .lib-primary { color: #141023; }
+#view .lib-page .lib-primary:hover:not(:disabled) { background: #ccbaff; color: #141023; }
+/* A consistent visible focus ring also covers controls whose older styles remove it. */
+#app :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--hot2); outline-offset: 3px;
+}
+#app #view:focus-visible { outline-offset: -3px; }
+.skip { background: var(--panel); color: var(--ink); }
+@media (max-width: 759px) {
+  #top #ptitle { font-size: 18px; }
+  #view .sheet { border-radius: 0; }
+  #view .sheet .sheet-bar { border-radius: 0; }
+  #view .pane { padding-left: 16px; padding-right: max(16px, env(safe-area-inset-right)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app *, #app *::before, #app *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+/* Navigation intentionally collapses the long health text on narrow screens. */
+@media (max-width: 720px) {
+  #top #pstat { font-size: 0; }
+  #top #pstat b { font-size: 10px; }
+}
+@media (forced-colors: active) {
+  #app :is(.card, .stat, .bcard, .sheet, .btn, .tag), #rail a.on { border-color: CanvasText; }
+  #app :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline-color: Highlight; }
+}

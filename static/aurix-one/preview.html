@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Aurix One · Aurora visual sample</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;line-height:1.6}#app{display:flex;min-height:100vh}#rail{width:200px;flex-shrink:0;padding:24px 14px;border-right:1px solid}#rail .brand{padding:0 12px 24px}#rail a{display:block;padding:12px;margin-bottom:6px;text-decoration:none}#stage{flex:1;min-width:0}#top{padding:20px 32px;border-bottom:1px solid;display:flex;justify-content:space-between;gap:18px}#ptitle{margin:0}#view{padding:0 32px 48px}.pane{max-width:1150px;margin:auto}.hero{padding:44px 0 20px}.eyebrow{color:var(--hot);font:600 11px var(--mono);letter-spacing:.12em}.hero h2{font-size:32px!important;margin:12px 0}.hero p{max-width:65ch;color:var(--soft)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px;margin:22px 0}.card,.stat{padding:24px}.card h3{margin:12px 0}.card p{color:var(--soft)}.stat .val{font-size:34px}.stat .lbl{color:var(--soft)}.stat small{color:var(--dim)}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid;text-decoration:none}.tag{display:inline-block;border:1px solid;padding:3px 8px;font:11px var(--mono)}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}.note{padding:16px;border-left:2px solid;margin:24px 0}.meter{height:5px;margin-top:18px}.meter b{display:block;width:65%;height:100%;background:var(--hot)}#activity{padding-top:10px}#activity li{padding:12px 0;border-bottom:1px solid var(--line2)}.sample-status{font:12px var(--mono);color:var(--dim)}@media(max-width:700px){#app{display:block}#rail{width:auto;border-right:0;border-bottom:1px solid;display:flex;gap:8px;flex-wrap:wrap;padding:12px}#rail .brand{width:100%;padding:6px 12px}#rail a{margin:0;padding:8px 12px}#top{padding:16px}#view{padding:0 16px 32px}.hero{padding-top:28px}#pstat{max-width:45%;text-align:right}}
+  </style>
+  <link rel="stylesheet" href="aurora.css">
+</head>
+<body>
+<div id="app">
+  <nav id="rail" aria-label="Sample sections">
+    <div class="brand">AURIX</div>
+    <a class="on" href="#workspace" aria-current="page">Workspace</a>
+    <a href="#pipelines">Pipelines</a>
+    <a href="#activity">Activity</a>
+    <a href="#reading">Reading comfort</a>
+  </nav>
+  <section id="stage">
+    <header id="top"><h1 id="ptitle">Your workspace</h1><span id="pstat">Visual sample · fictional data</span></header>
+    <main id="view">
+      <div class="pane" id="workspace">
+        <div class="hero"><span class="eyebrow">AURORA WORKSPACE</span><h2>Room to think. Clarity to act.</h2><p>A quieter home for projects, useful work, and the details that matter. This page demonstrates the theme; it has no connection to a running assistant.</p></div>
+        <div class="grid">
+          <div class="stat"><div class="lbl">Example projects</div><div class="val">03</div><small>Fictional workspace data</small></div>
+          <div class="stat"><div class="lbl">Evidence review</div><div class="val">Ready</div><small>Example presentation state</small></div>
+          <div class="stat"><div class="lbl">Attention needed</div><div class="val" style="color:var(--warn)">01</div><small>Example approval pending</small></div>
+        </div>
+        <h2 id="pipelines">Work with a clear next step</h2>
+        <div class="grid">
+          <article class="card"><span class="tag ok">Prepared</span><h3>A small, useful tool</h3><p>Keep the deliverable, checks, and next action together. A prepared file is not a completed sale.</p><div class="actions"><a class="btn pri" href="#activity">See sample activity</a><a class="btn" href="#reading">Read design notes</a></div></article>
+          <article class="card"><span class="tag warn">Needs review</span><h3>The right thing to surface</h3><p>Approvals remain visible. Teal indicates an available action; amber draws attention to a decision.</p><div class="meter"><b></b></div><p class="sample-status">Illustrative progress only</p></article>
+          <article class="card"><span class="tag bad">Unavailable</span><h3>Honest about interruptions</h3><p class="bad">An unavailable service keeps its error color.</p><p>The theme does not turn a failure into success or grant permission to act.</p></article>
+        </div>
+        <h2 id="activity">Sample activity</h2><ul><li>Example: a draft was prepared for review.</li><li>Example: supporting evidence was attached.</li><li>Example: publication is waiting for an owner decision.</li></ul>
+        <h2 id="reading">Built for reading and doing</h2><p>Graphite surfaces, restrained teal and violet, visible keyboard focus, and familiar type. Motion respects your system preference. Use Tab to inspect focus indicators and resize the window to inspect the sample layout.</p><div class="note">This is a static visual sample. All links stay on this page. There are no scripts, external fonts, personal records, network calls, or working sales controls.</div>
+      </div>
+    </main>
+  </section>
+</div>
+</body>
+</html>
