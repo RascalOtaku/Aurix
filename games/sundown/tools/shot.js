@@ -80,6 +80,36 @@ async function main() {
     G.draw(); save('68-novel-the-end');
     SD.store.set('feud', null); SD.store.set('feud.hill', []); G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
   };
+  // the almanac: a season of days already on the books, today's town and trail ridden, the daily screen, the wire
+  const almanacShots = () => {
+    const A = SD.Almanac, key = A.today(), bl = () => SD.blankInput();
+    SD.store.set('almanac', null); SD.Trail.clear(); SD.store.del(SD.Trail.PARK); SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown');
+    // the days before today, made up for the picture: a streak, a dawn or two, some trails
+    for (let i = 1; i <= 26; i++) {
+      if (i === 9 || i === 10 || i === 17) continue;
+      const k = A.shift(key, -i), r = SD.hashStr('day' + i), map = SD.MAP_ORDER[r % 3];
+      A.rode(k, { mapId: map, score: 800 + r % 9000, wave: 3 + r % 8, np: 1 }, r % 5 === 0);
+      if (r % 3) { const seed = A.trailSeed(k), legs = 1 + (r >>> 4) % 5, picks = []; let j = (r >>> 8) % 3;
+        for (let n = 0; n < legs; n++) { picks.push(j); j = SD.clamp(j + ((r >>> (10 + n)) % 3) - 1, 0, 2); }
+        A.trailed({ seed, daily: k, np: 1, picks, score: 2000 + r % 20000, dead: legs < 5 || r % 7 === 0 }); }
+    }
+    G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'almanac'); G.t = 40; G.draw(); save('69-the-daily-on-the-title');
+    // today's town
+    G.start('daily', {}); SD.input.mode = 'kb'; play(70, { god: true, until: R => R.wave >= 5 }); G.finish(false); G.toTitle();
+    // today's trail: two legs won, a boon, and shot dead on the third
+    G.dailyTrail(); G.draw(); save('70-todays-trail-camp');
+    for (let leg = 0; leg < 3; leg++) {
+      const T = SD.Trail.live(); if (T.offer) SD.Trail.choose(T, T.offer[0]);
+      G.start('trail', { fork: SD.Trail.open(SD.Trail.live())[0] });
+      if (G.state === 'shop') { brain.shop(G.run); G.state = 'play'; G.run.leaveShop(); }
+      play(30, { god: true }); G.finish(leg < 2);
+    }
+    SD.UI.endSel = 0; G.t = 40; G.draw(); save('71-todays-trail-end');
+    G.toTitle(); A.open(); SD.UI.almSel = 1; G.t = 40; G.draw(); save('72-the-almanac');
+    SD.UI.almSel = 2; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); SD.UI.msg = null; G.draw(); save('73-the-wire');
+    SD.UI.almWire = null; G.toTitle(); SD.UI.screen = 'title'; SD.Trail.clear(); SD.Ghost.set(true);
+  };
+  if (args.includes('--almanac')) { almanacShots(); return; }
   if (args.includes('--novel')) { novelShots(); return; }
   if (args.includes('--feud')) { feudShots(); return; }
   G.t = 40; G.draw(); save('01-title');
@@ -257,6 +287,7 @@ async function main() {
   G.toTitle(); G.setMap('sundown'); SD.Ghost.set(true);
   feudShots();
   novelShots();
+  almanacShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;

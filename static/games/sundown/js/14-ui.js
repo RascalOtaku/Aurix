@@ -101,7 +101,7 @@ SD.UI = {
       { label: '<  ' + (n === 2 ? 'POSSE OF TWO' : 'RIDING ALONE') + '  >', act: 'players', right: n === 2 ? (pads ? (pads > 1 ? '2 PADS' : 'P2 ON PAD') : 'PLUG IN A PAD') : '', rightColor: n === 2 && !pads ? 'r' : 'c' },
       { label: 'STORY: SURVIVE TO DAWN', act: 'story', right: best(bk('story')) ? 'BEST ' + best(bk('story')) : '' },
       { label: 'ENDLESS NIGHT', act: 'endless', right: best(bk('endless')) ? 'BEST ' + best(bk('endless')) : '' },
-      { label: 'DAILY RIDE', act: 'daily', right: best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : String(d.key).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') },
+      (k => ({ label: 'THE DAILY', act: 'almanac', right: k > 1 ? k + ' DAYS RUNNING' : best(bk('daily')) ? 'TODAY ' + best(bk('daily')) : "TODAY'S TOWN AND TRAIL", rightColor: k > 1 ? 'g' : 'd' }))(SD.Almanac ? SD.Almanac.streak(d.key) : 0),
       (T => ({ label: 'THE LONG TRAIL', act: 'trail', right: T ? 'LEG ' + (T.leg + 1) + '/' + SD.Trail.LEGS + (T.np === 2 ? ' POSSE' : '') : best(SD.Trail.bestKey(n)) ? 'BEST ' + best(SD.Trail.bestKey(n)) : 'FIVE LEGS, THREE TOWNS', rightColor: T ? 'c' : 'd' }))(SD.Trail.live()),
       { label: 'SHOWDOWN', act: 'duels', right: n === 2 ? 'DUEL A FRIEND' : SD.Duel.beaten() ? Math.min(SD.Duel.beaten(), SD.DUELISTS.length) + '/' + SD.DUELISTS.length + ' SHOT' : 'EIGHT GUNS ON THE STREET', rightColor: SD.Duel.beaten() >= SD.DUELISTS.length ? 'g' : 'd' },
       (f => ({ label: 'BAD BLOOD', act: 'feud', right: f ? SD.Feud.call(f) + ' WAITS FOR YOU' : (n => n ? n + ' ON BOOT HILL' : 'NOBODY GUNNING FOR YOU')(SD.Feud.hill().filter(g => g.how === 'shot').length), rightColor: f ? 'r' : 'd' }))(SD.Feud.live()),
@@ -121,6 +121,7 @@ SD.UI = {
     if (this.screen === 'ledger') return this.updateLedger(G, inp);
     if (this.screen === 'duels') return SD.Duel.updateLadder(G, inp);
     if (this.screen === 'feud') return SD.Feud.update(G, inp);
+    if (this.screen === 'almanac') return SD.Almanac.update(G, inp);
     if (this.screen !== 'title') {
       const pt = this.pointer(inp);
       if (inp.back || inp.confirm || pt.click) { this.screen = 'title'; SD.audio.play('select'); }
@@ -147,6 +148,7 @@ SD.UI = {
       if (a === 'trail') { if (SD.Trail.live()) G.toCamp(); else G.newTrail(); return; }
       if (a === 'duels') { this.openDuels(); return; }
       if (a === 'feud') { SD.Feud.open(); return; }
+      if (a === 'almanac') { SD.Almanac.open(); return; }
       if (a === 'players') { G.setPlayers(3 - G.players); return; }
       G.start(a, {});
     }
@@ -167,6 +169,7 @@ SD.UI = {
     if (this.screen === 'ledger') return this.drawLedger(G);
     if (this.screen === 'duels') return SD.Duel.drawLadder(G);
     if (this.screen === 'feud') return SD.Feud.draw(G);
+    if (this.screen === 'almanac') return SD.Almanac.draw(G);
     if (this.screen === 'controls') return this.drawControls();
     if (this.screen === 'credits') return this.drawCredits();
     const t = G.t;
@@ -179,7 +182,7 @@ SD.UI = {
     R.panel(SD.W / 2 - 150, 129, 300, items.length * lh + 10, { corner: m.era === '2089' ? '#3ce0ff' : m.era === 'seam' ? '#ff3ec8' : '#ffd166' });
     this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh });
     const act = (items[this.sel] || {}).act, ty = 129 + items.length * lh + 16, K = SD.KEEPSAKES[SD.Ledger.worn()];
-    if (act === 'daily') { // the day's ill wind
+    if (act === 'almanac') { // the day's ill wind
       const M = SD.MUTATORS[SD.dailyMut(SD.dailySeed().key)[0]];
       R.text("TODAY'S ILL WIND: " + M.name, SD.W / 2, ty, { align: 'center', color: 'o' });
       R.text(M.line, SD.W / 2, ty + 11, { align: 'center', color: 'd' });
@@ -593,7 +596,7 @@ SD.UI = {
       const open = SD.Trail.open(T); this.campSel = open[Math.floor(open.length / 2)];
       return;
     }
-    if (go === 3) { SD.Trail.clear(); G.toTitle(); this.toast('THE TRAIL IS LEFT BEHIND', 'o'); return; }
+    if (go === 3) { if (SD.Almanac) SD.Almanac.trailed(T, true); SD.Trail.clear(); G.toTitle(); this.toast('THE TRAIL IS LEFT BEHIND', 'o'); return; }
     G.start('trail', { fork: go });
   },
   TOWN: { sundown: 'SUNDOWN', rainwire: 'RAINWIRE', seam: 'THE SEAM', rail: 'THE IRON HORSE' },
@@ -636,7 +639,8 @@ SD.UI = {
     const R = SD.R, T = SD.Trail.live(); this.hits = [];
     this.shade(0.66); R.rect(0, 0, SD.W, 26, '#000', 0.7); R.rect(0, SD.H - 26, SD.W, 26, '#000', 0.7);
     if (!T) return;
-    this.bigText('THE LONG TRAIL', SD.W / 2, 4, 'o', 1, 'center');
+    this.bigText(T.daily ? "TODAY'S TRAIL" : 'THE LONG TRAIL', SD.W / 2, 4, 'o', 1, 'center');
+    if (T.daily) R.text(T.practice ? 'PRACTICE: THE ALMANAC HAS TODAY ALREADY' : 'THIS ONE GOES IN THE ALMANAC', SD.W / 2, 20, { align: 'center', color: T.practice ? 'd' : 'y' });
     R.text('TRAIL SCORE ' + T.score + (T.np > 1 ? '  //  POSSE OF TWO' : ''), SD.W - 8, 8, { align: 'right', color: 'w' });
     R.text(T.boons.length ? 'BOONS: ' + T.boons.map(id => SD.BOONS[id].name).join(', ') : 'NO BOONS YET', 8, 8, { color: T.boons.length ? 'c' : 'd' });
     if (T.offer) {
@@ -687,8 +691,10 @@ SD.UI = {
   // the end of a trail, ridden to dawn or not
   drawTrailEnd(G, r) {
     const R = SD.R, t = r.trail || {};
-    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text('THE LONG TRAIL, RIDDEN TO THE END' + (r.players === 2 ? ' BY A POSSE OF TWO' : ''), SD.W / 2, 96, { align: 'center', color: 'w' }); }
-    else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('ON LEG ' + ((t.leg | 0) + 1) + ' OF ' + SD.Trail.LEGS + ', AT ' + SD.fmtClock(r.clock) + ', IN ' + SD.map(r.map).name, SD.W / 2, 96, { align: 'center', color: 'w' }); }
+    const hy = t.daily ? 90 : 96;
+    if (r.won) { this.bigText('DAWN', SD.W / 2, 34, 'y', 3, 'center'); R.text('THE LONG TRAIL, RIDDEN TO THE END' + (r.players === 2 ? ' BY A POSSE OF TWO' : ''), SD.W / 2, hy, { align: 'center', color: 'w' }); }
+    else { this.bigText('SHOT DEAD', SD.W / 2, 34, 'r', 3, 'center'); R.text('ON LEG ' + ((t.leg | 0) + 1) + ' OF ' + SD.Trail.LEGS + ', AT ' + SD.fmtClock(r.clock) + ', IN ' + SD.map(r.map).name, SD.W / 2, hy, { align: 'center', color: 'w' }); }
+    if (t.daily) R.text(t.practice ? "TODAY'S TRAIL, RIDDEN AGAIN FOR PRACTICE" : "TODAY'S TRAIL: IT GOES IN THE ALMANAC. SEND THE WIRE FROM THE DAILY.", SD.W / 2, 102, { align: 'center', color: t.practice ? 'd' : 'y' });
     R.panel(SD.W / 2 - 160, 116, 320, 132, { corner: r.won ? '#ffd166' : '#ff4d4d' });
     const boons = r.boons || [], names = boons.map(id => SD.BOONS[id].name);
     const st = [['TRAIL SCORE', r.score + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? 'y' : 'w'], ['BEST', r.best, 'd'],

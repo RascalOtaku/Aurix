@@ -57,7 +57,20 @@ SD.Game = {
     if (this.run.phase === 'shop') { this.state = 'shop'; SD.UI.openShop(this); SD.audio.music('saloon'); }
   },
   // the long trail: a fresh one from the title (or the end screen), then its camp, where the first fork is picked
-  newTrail() { SD.Trail.begin(this.players); this.toCamp(); },
+  newTrail() {
+    if (SD.Trail.unpark()) { this.toCamp(); SD.UI.toast && SD.UI.toast('YOUR OWN TRAIL WAITS WHERE YOU LEFT IT', 'c'); return; }
+    SD.Trail.begin(this.players); this.toCamp();
+  },
+  // today's trail: the same map of forks for everyone; the first one you finish goes in the almanac
+  dailyTrail() {
+    const A = SD.Almanac, key = A.today(), T = SD.Trail.live();
+    if (T && T.daily === key) return this.toCamp();
+    if (T && T.daily) A.trailed(T, true);            // a trail from another day, left behind
+    else if (T) SD.Trail.park(T);                     // your own trail waits for you
+    const d = A.day(key);
+    SD.Trail.begin(this.players, A.trailSeed(key), { daily: key, practice: !!(d && d.trail) });
+    this.toCamp();
+  },
   toCamp() {
     const T = SD.Trail.live(); if (!T) return this.toTitle();
     this.ghost = null; this.replay = null; this.banner = null; this.pending = null; this.later = [];
@@ -69,6 +82,7 @@ SD.Game = {
   },
   toTitle() {
     this.ghost = null;
+    if (SD.Trail) SD.Trail.unpark();   // a day's trail is over: your own comes back
     if (SD.Ledger) SD.Ledger.flush();   // a night left from the pause menu still counts its kills
     this.quiet = true; SD.input.coop = false; this.replay = null; this.idle = 0; this.hurtV = this.whiteout = this.focusV = 0;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
@@ -101,6 +115,7 @@ SD.Game = {
     if (R.contract) { res.contract = R.contract; res.bounty2 = SD.Bounty.record(SD.contract(R.contract), won, R.score); }
     res.mut = R.mut.slice(); res.goal = R.goal; res.keep = R.keep;
     res.feud = SD.Feud ? SD.Feud.after(R, won) : null;   // bad blood: settled, grown, or a new one started
+    if (R.mode === 'daily' && this.daily && SD.Almanac) SD.Almanac.rode(this.daily.key, R, won);
     res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     // keep the night: always as the last run, and as a best when it beat the old one
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
@@ -121,6 +136,7 @@ SD.Game = {
     const res = { won, score: R.score, wave: R.wave, kills: R.kills, bestCombo: R.bestCombo, bounty: R.stats.bounty,
       acc: R.shots ? Math.round(100 * R.hits / R.shots) : 0, time: R.t, mode: 'trail', clock: R.clock, map: R.mapId, players: R.np, mut: R.mut.slice(), goal: R.goal };
     res.trail = T ? SD.Trail.after(T, R, won, this.opts.fork | 0) : { done: true, dead: !won, total: R.score, towns: 1, leg: 0 };
+    if (T && T.daily) { res.trail.daily = T.daily; res.trail.practice = !!T.practice; if (T.done && SD.Almanac) SD.Almanac.trailed(T); }
     res.feud = SD.Feud ? SD.Feud.after(R, won) : null;
     res.ledger = SD.Ledger ? SD.Ledger.finish(R, res) : { got: [], keeps: [] };
     const rep = SD.Replay.close(R, res); this.lastReplay = rep;
