@@ -154,10 +154,17 @@ SD.Game = {
     if (SD.audio.ctx) SD.audio.music(P.R.map.music(P.R));
     return true;
   },
+  // the k-th demo on the title, and whether it is printed: every third is a dime novel. When the demos come in threes the
+  // list shifts by one each lap, so every demo takes its turn in print and in play
+  demoPick(k) {
+    const n = SD.DEMOS.length, i = n % 3 ? k % n : (k + Math.floor(k / n)) % n;
+    return { d: SD.DEMOS[i], i, novel: k % 3 === 2 && !!SD.Novel };
+  },
   // print a replay as a dime novel (see 26-novel.js): o.scan reuses a reading already done, o.no keeps its number
   novel(rep, o) {
     o = Object.assign({}, o || {});
     try { o.scan = o.scan || (rep === this.lastReplay && this.lastNovel) || SD.Novel.scanner(rep); } catch (e) { SD.UI.toast && SD.UI.toast(e.message, 'r'); return false; }
+    if (o.scan.done && !(o.scan.plan && o.scan.plan.chapters.length)) { SD.Novel.empty(); return false; }   // a night already read with nothing in it never reaches the press
     if (!this.watch(rep, o)) return false;
     SD.Novel.start(this, this.replay, o);
     return true;
@@ -240,7 +247,7 @@ SD.Game = {
       G.idle = G.state === 'title' && SD.UI.screen === 'title' && !moved ? G.idle + dt : 0;
       SD.UI.update(G, inp, dt);
       if (G.run && G.state !== 'shop') G.updateCamera(dt);
-      if (G.idle > G.ATTRACT && SD.DEMOS && SD.DEMOS.length) { const k = G.demoN++, d = SD.DEMOS[k % SD.DEMOS.length]; G.idle = 0; if (k % 3 === 2 && SD.Novel) G.novel(d, { attract: true }); else G.watch(d, { attract: true }); }   // every third demo is printed as a dime novel
+      if (G.idle > G.ATTRACT && SD.DEMOS && SD.DEMOS.length) { const D = G.demoPick(G.demoN++); G.idle = 0; if (D.novel) G.novel(D.d, { attract: true }); else G.watch(D.d, { attract: true }); }
     }
     // timers
     for (const L of G.later) { L.t -= dt; if (L.t <= 0) { L.done = true; L.fn(); } }

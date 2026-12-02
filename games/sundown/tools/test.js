@@ -1446,7 +1446,7 @@ function stateHash(R) {
 
   await test('dime novel live: the night is read as it is ridden, the end screen prints it, and every page draws', () => {
     const G = SD.Game, bl = () => SD.blankInput(); G.init(); G.setPlayers(1); G.setMap('sundown');
-    SD.store.set('novel.no', 0); SD.Ghost.set(false); SD.store.set('feud', null);
+    SD.store.set('novel.no', 0); SD.store.set('novel.book', null); SD.Ghost.set(false); SD.store.set('feud', null);
     const now = Date.now; Date.now = () => 1864000; try { G.start('story', {}); } finally { Date.now = now; }   // the same night every time
     const B = makeBrain(SD, { seed: 4, skill: 0.8 });
     for (let i = 0; i < 60 * 80 && G.state !== 'over'; i++) { if (G.state === 'shop') { B.shop(G.run); G.run.leaveShop(); G.state = 'play'; } G.stepFrame(SD.DT, B.think(G.run)); }
@@ -1478,8 +1478,23 @@ function stateHash(R) {
     SD.UI.openReplays(G); SD.UI.repSel = 0; SD.UI.repAct = 1; G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true }));
     eq(G.state, 'replay'); eq(G.replay.reel.phase, 'scan'); G.draw();
     guard = 60 * 60; while (G.replay.reel.phase === 'scan' && guard--) G.stepFrame(SD.DT, bl());
-    eq(G.replay.reel.phase, 'cover'); eq(G.replay.reel.no, 2, 'numbered when printed'); eq(SD.store.get('novel.no', 0), 2);
+    eq(G.replay.reel.phase, 'cover'); eq(G.replay.reel.no, 1, 'the same night keeps its number'); eq(SD.store.get('novel.no', 0), 1);
     G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(SD.UI.screen, 'replays');
+    // a night with nothing worth printing never reaches the press, and leaves the end screen as it was
+    const was = G.state, quiet = SD.Novel.collector(G.lastReplay ? SD.Replay.player(G.lastReplay).R : G.run);
+    quiet.close(Object.assign({}, G.lastReplay, { steps: 1 })); eq(quiet.plan.chapters.length, 0, 'an empty night');
+    eq(G.novel(G.lastReplay, { scan: quiet }), false); eq(G.state, was, 'not printed');
+    // a different night gets a new number
+    const other = Object.assign({}, G.lastReplay, { seed: G.lastReplay.seed + 1 }), oS = SD.Novel.read(G.lastReplay);
+    G.watch(other, {}); G.replay.reel = { S: oS, list: oS.plan.chapters }; SD.Novel.number(G.replay); eq(G.replay.reel.no, 2, 'a new night, a new number');
+    G.toTitle();
+    // every demo takes its turn in print, however many there are
+    for (const n of [1, 2, 3, 4, 6]) {
+      const keep = SD.DEMOS; SD.DEMOS = Array.from({ length: n }, (_, i) => ({ i }));
+      const seen = new Set(), played = new Set();
+      for (let k = 0; k < 3 * n * 3; k++) { const D = G.demoPick(k); (D.novel ? seen : played).add(D.i); }
+      SD.DEMOS = keep; eq(seen.size, n, n + ' demos all printed'); if (n > 1) eq(played.size, n, n + ' demos all played');
+    }
     // every third demo on the title is a novel, and any key ends it
     G.toTitle(); G.demoN = 2; G.idle = G.ATTRACT + 1; G.stepFrame(SD.DT, bl());
     eq(G.state, 'replay'); assert(G.replay.attract && G.replay.reel, 'the demo is printed'); G.draw();

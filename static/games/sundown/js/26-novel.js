@@ -14,6 +14,7 @@
 
 SD.NOVEL = {
   MAX: 4,                  // chapters in one novel, the last stand or sunup included
+  BOOK: 64,                // nights the library remembers the number of
   PRE: 240, POST: 90,      // steps shown before and after a moment
   GAP: 75,                 // kills closer than this run together into one spree
   SPREE: 4,                // kills it takes to make a spree worth a chapter
@@ -213,8 +214,17 @@ SD.NOVEL = {
       G.banner = null;
       if (SD.audio.ctx) SD.audio.music('title');
     },
-    // each novel printed gets the next number in the library (a demo is a sample copy, and reading one again keeps its number)
-    number(X) { const V = X.reel; if (X.attract || V.no || !V.list.length) return; V.no = SD.store.get('novel.no', 0) + 1; SD.store.set('novel.no', V.no); },
+    empty() { if (SD.UI.toast) SD.UI.toast('NOTHING HAPPENED THAT NIGHT WORTH PUTTING IN PRINT', 'o'); },
+    // each night printed gets the next number in the library and keeps it after (a demo is a sample copy)
+    number(X) {
+      const V = X.reel; if (X.attract || V.no || !V.list.length) return;
+      const r = X.rep, key = 'n' + SD.hashStr([r.seed, r.map, r.mode, r.players, r.steps, r.result && r.result.score].join(':'));
+      const book = SD.store.get('novel.book', null) || {};
+      if (book[key]) { V.no = book[key]; return; }
+      V.no = SD.store.get('novel.no', 0) + 1; SD.store.set('novel.no', V.no);
+      book[key] = V.no; const keys = Object.keys(book); for (const k of keys.slice(0, Math.max(0, keys.length - N.BOOK))) delete book[k];
+      SD.store.set('novel.book', book);
+    },
     chapters(X) { const N2 = X.reel; N2.plan = N2.S.plan; N2.list = N2.plan ? N2.plan.chapters : []; },
     step(G, dt, inp) {
       const X = G.replay, V = X.reel, P = X.P, A = SD.audio, M = SD.input.mouse;
@@ -228,7 +238,7 @@ SD.NOVEL = {
       if (V.phase === 'scan') {
         if (!V.S.run(1e9, N.SCAN_MS)) return;
         this.chapters(X);
-        if (!V.list.length) { G.endReplay(); if (SD.UI.toast) SD.UI.toast('NOTHING HAPPENED THAT NIGHT WORTH PUTTING IN PRINT', 'o'); return; }
+        if (!V.list.length) { G.endReplay(); this.empty(); return; }
         this.number(X);
         V.phase = 'cover'; V.t = 0; return;
       }
