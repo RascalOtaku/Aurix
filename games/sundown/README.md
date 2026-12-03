@@ -80,6 +80,11 @@ title card, letterboxed, with a slow beat on the shot that mattered. The night y
 it happens, so its novel is ready at once; a saved one is read back first. Every third demo on the
 title is printed too.
 
+The last page folds out. ENTER on THE END unfolds a map of the night as the undertaker drew it: the
+ground of the town in pencil, the trail you rode inked from dusk red through midnight purple to dawn
+gold (a partner's trail dotted in blue), a small cross for every man you put down, a ring and a numeral
+where each chapter happened, and at the end a cross marked HERE LIES or a sun for sunup.
+
 **The Daily and the almanac.** THE DAILY on the title opens a page for today: today's town (the Daily
 Ride under the day's ill wind, in any of the towns) and today's trail, a Long Trail on the day's own map
 of forks, the same for everyone who rides it. Only the first trail you finish on a day goes in the
@@ -273,11 +278,12 @@ static/games/sundown/
   js/27-almanac.js  the Daily: today's town and trail, the almanac calendar, the streak and the wire
   js/28-photo.js    photo mode: the free camera, the six plates, the four frames and the saved picture
   js/29-shadow.js   your shadow: what it learns of your draw, and the duelist it makes of it
+  js/30-chart.js    the map of the night: the trail, the graves and the chapters drawn on one page
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           73 headless tests
+  test.js           85 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer

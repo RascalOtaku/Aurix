@@ -1474,6 +1474,14 @@ function stateHash(R) {
     while (V.phase !== 'end' && guard--) G.stepFrame(SD.DT, Object.assign(bl(), { confirm: V.t > 0.6 }));
     eq(V.phase, 'end'); G.draw();
     for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl());
+    // the last page folds out into the undertaker's map: a trail with a mark every half second, every outlaw where it fell
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(V.phase, 'map'); G.draw();
+    assert(L.trail.length > 10 && L.trail.every((m, i) => !i || m[0] - L.trail[i - 1][0] === SD.NOVEL.TRAIL), 'a mark every half second');
+    const kills = L.log.filter(e => e.k === 'kill'); assert(kills.length && kills.every(e => e.x > 0 && e.y > 0), 'each kill where it fell');
+    { const w = SD.Novel.where(L, V.list[0].at); assert(w && w.x > 0, 'a chapter has a place on the map'); }
+    { const F = SD.Novel.fit(L.R.world); assert(F.w <= SD.CHART.W + 1e-6 && F.h <= SD.CHART.H + 1e-6 && F.x >= SD.CHART.X - 1e-6, 'the town fits the page'); }
+    eq(SD.Novel.trailInk(0), 'rgb(200,100,30)'); eq(SD.Novel.trailInk(1), 'rgb(184,134,11)');
+    for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl());
     G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); eq(G.replay.reel.phase, 'cover', 'read it again'); assert(G.replay.reel.S === L); eq(G.replay.reel.no, 1, 'the same number');
     G.stepFrame(SD.DT, Object.assign(bl(), { back: true })); eq(G.state, 'title');
     // from the replays screen a saved night is read back first, a slice a frame
