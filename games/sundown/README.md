@@ -283,11 +283,13 @@ static/games/sundown/
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           85 headless tests
+  test.js           86 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
   shot.js           screenshots, demo GIF and MP4 through the real draw code
+  trailer.js        the trailer: a cut of the real game with the game's own sound, as one MP4
+  audio-shim.js     an offline WebAudio, so the game's synth can be rendered to a WAV in Node
 ```
 
 The simulation is deterministic: a fixed 60 Hz step, a seeded RNG for gameplay and a separate one
@@ -299,11 +301,16 @@ exactly the numbers the live game did. `SD.SIMVER` in `js/16-replay.js` must go 
 would make old replays play out differently; regenerate the demos then with `node tools/make_demo.js`. The same code runs in the browser and in
 Node, so the tests, the balance bot and the screenshots all exercise the game exactly as shipped.
 
+The trailer is made the same way. Every frame is the shipping draw code with the bot at the
+controls, and every sound is the game's own synthesiser: `audio-shim.js` stands in for WebAudio in
+Node (oscillators, the noise buffer, gains, biquads, the feedback echo and the compressor), runs on the
+game's clock and renders up to it every frame, so a shot heard is a shot seen on the same frame.
+
 The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 85 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 86 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse
@@ -311,6 +318,7 @@ node bot.js 8 contract:powder 0.6  # one Bounty Board poster (prints its winning
 node bot.js 8 story+keg+glass 0.6  # story under a set of rules
 node bot.js 10 story@bible 0.2 rainwire  # story wearing a keepsake
 node shot.js --gif        # out/*.png, out/demo.gif, out/demo.mp4 (the video needs ffmpeg)
+node trailer.js           # out/trailer.mp4: a 77 second trailer, picture and sound from the game itself
 ```
 
 ## Balance
