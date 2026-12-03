@@ -15,6 +15,7 @@
 SD.NOVEL = {
   MAX: 4,                  // chapters in one novel, the last stand or sunup included
   BOOK: 64,                // nights the library remembers the number of
+  TRAIL: 30,               // steps between the marks the undertaker makes of where you went
   PRE: 240, POST: 90,      // steps shown before and after a moment
   GAP: 75,                 // kills closer than this run together into one spree
   SPREE: 4,                // kills it takes to make a spree worth a chapter
@@ -79,10 +80,10 @@ SD.NOVEL = {
     // novel is ready at once), and a scanner feeds it a replay's. on() takes the bus's events, tick()
     // goes once a step, close(rep) plans the chapters.
     collector(R) {
-      const S = { R, log: [], kinds: {}, bosses: [], lastClear: 0, lowAt: 0, lowCool: 0, tickAt: -1, done: false, plan: null };
+      const S = { R, log: [], kinds: {}, bosses: [], lastClear: 0, lowAt: 0, lowCool: 0, tickAt: -1, done: false, plan: null, trail: [] };
       const put = o => { o.s = R.steps; o.w = R.wave; o.c = Math.round(R.clock); S.log.push(o); return o; };
       S.H = {
-        kill: e => { put({ k: 'kill', boss: !!e.boss, feud: !!e.feud, kind: e.kind, title: e.boss ? e.d.title : null }); if (!e.boss) S.kinds[e.kind] = (S.kinds[e.kind] || 0) + 1; },
+        kill: e => { put({ k: 'kill', boss: !!e.boss, feud: !!e.feud, kind: e.kind, title: e.boss ? e.d.title : null, x: e.x | 0, y: e.y | 0 }); if (!e.boss) S.kinds[e.kind] = (S.kinds[e.kind] || 0) + 1; },
         blastKills: n => { if (n >= 3) put({ k: 'blast', n }); },
         bossSpawn: b => { S.bosses.push(b.kind); },
         feudRise: (e, F) => put({ k: 'rise', call: SD.Feud.call(F), kind: e.kind }),
@@ -91,13 +92,14 @@ SD.NOVEL = {
         markedDown: () => put({ k: 'marked' }),
         riftOpen: () => put({ k: 'rift' }),
         revive: () => put({ k: 'revive' }),
-        playerDie: () => put({ k: 'die' }),
+        playerDie: p => put({ k: 'die', x: p ? p.x | 0 : R.p.x | 0, y: p ? p.y | 0 : R.p.y | 0 }),
         waveClear: () => { S.lastClear = R.steps; },
       };
       S.on = (ev, a, b, c) => { const f = S.H[ev]; if (f && !S.done) f(a, b, c); };
       // one breath from Boot Hill: low, and still on their feet a few seconds later (once a step, however often it is asked)
       S.tick = function () {
         if (R.steps === S.tickAt || S.done) return; S.tickAt = R.steps;
+        if (R.steps % N.TRAIL === 0) { const m = [R.steps]; for (const q of R.players) m.push(q.x | 0, q.y | 0); S.trail.push(m); }   // where everyone stood, for the map
         if (R.dead) { S.lowAt = 0; return; }
         if (S.lowAt) {
           if (R.players.some(q => q.down)) S.lowAt = 0;
@@ -278,8 +280,10 @@ SD.NOVEL = {
       }
       if (V.phase === 'end') {
         if (X.attract) { if (V.t > N.COVER) G.toTitle(); return; }
-        if (go && V.t > 0.6) { A.play('select'); G.novel(X.rep, { from: X.from, scan: V.S, no: V.no }); }
+        if (go && V.t > 0.6) { A.play('select'); V.phase = 'map'; V.t = 0; }   // the last page folds out
+        return;
       }
+      if (V.phase === 'map' && go && V.t > 0.6) { A.play('select'); G.novel(X.rep, { from: X.from, scan: V.S, no: V.no }); }
     },
     next(V) { V.ci++; V.t = 0; V.phase = V.ci < V.list.length ? 'card' : 'end'; if (SD.audio.ctx && V.phase === 'end') SD.audio.music('title'); },
 
@@ -300,6 +304,7 @@ SD.NOVEL = {
       if (V.phase === 'scan' || V.phase === 'cover') return this.drawCover(G, X, V);
       if (V.phase === 'card') return this.drawCard(G, V, 1);
       if (V.phase === 'end') return this.drawEnd(G, X, V);
+      if (V.phase === 'map') return this.drawMap(G, X, V);
       // a chapter on the screen: letterbox, an old print's warmth, grain
       const ch = V.list[V.ci]; if (!ch) return;
       const slow = Math.abs(X.P.R.steps - ch.at) <= N.BEAT;
@@ -378,7 +383,7 @@ SD.NOVEL = {
       this.ink((Run.won ? 'DAWN' : 'WAVE ' + Run.wave) + '  //  SCORE ' + Run.score + '  //  ' + Run.kills + ' DOWN', cx, y + 116, { align: 'center', alpha: 0.8 });
       this.ink(X.attract ? 'A SAMPLE COPY OF THE SUNDOWN HALF-DIME LIBRARY' : 'NO. ' + (V.no || 1) + ' OF THE SUNDOWN HALF-DIME LIBRARY', cx, y + 132, { align: 'center', alpha: 0.6 });
       this.ink('EVERY ONE OF YOUR NIGHTS CAN BE PRINTED. LOOK FOR THEM UNDER REPLAYS.', cx, y + 160, { align: 'center', alpha: 0.6 });
-      if (!X.attract) R.text('ENTER READ IT AGAIN  //  ESC BACK', cx, y + h + 16, { align: 'center', color: 'y' });
+      if (!X.attract) R.text('ENTER UNFOLD THE MAP  //  ESC BACK', cx, y + h + 16, { align: 'center', color: 'y' });
     },
     hints(X, go) {
       if (!X || X.attract) return;

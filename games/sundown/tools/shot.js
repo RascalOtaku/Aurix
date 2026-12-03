@@ -78,6 +78,8 @@ async function main() {
     V.ci = V.list.length - 1; V.phase = 'card'; V.t = 0; guard = 60 * 60;
     while (V.phase !== 'end' && guard--) G.stepFrame(SD.DT, Object.assign(bl(), { confirm: V.t > 0.6 }));
     G.draw(); save('68-novel-the-end');
+    for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl());
+    G.stepFrame(SD.DT, Object.assign(bl(), { confirm: true })); G.draw(); save('85-novel-the-map');
     SD.store.set('feud', null); SD.store.set('feud.hill', []); G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
   };
   // the almanac: a season of days already on the books, today's town and trail ridden, the daily screen, the wire
