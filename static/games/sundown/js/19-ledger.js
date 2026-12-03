@@ -50,6 +50,10 @@ SD.FEATS = [
   { id: 'paper',    name: 'PAPER TRAIL',       line: 'EARN TWELVE STARS ON THE BOUNTY BOARD.', stat: 'stars', goal: 12 },
   { id: 'board',    name: 'THE WHOLE BOARD',   line: 'EARN EVERY STAR ON THE BOUNTY BOARD.', stat: 'stars', goal: SD.CONTRACTS.length * 3 },
   { id: 'undertaker', name: "UNDERTAKER'S FRIEND", line: 'ONE THOUSAND OUTLAWS DOWN, ALL TOLD.', stat: 'kills', goal: 1000 },
+  // Act III
+  { id: 'dawnseam', name: 'BOTH CENTURIES',    line: 'REACH DAWN ON THE SEAM.' },
+  { id: 'online',   name: 'ON THE LINE',       line: 'TEN KILLS ON THE SEAM ITSELF IN ONE NIGHT.' },
+  { id: 'twoatonce', name: 'TWO AT ONCE',      line: 'PUT DOWN BOTH OF THE LAST HOUR\'S BOSSES ON THE SEAM.' },
 ];
 SD.feat = id => SD.FEATS.find(f => f.id === id) || null;
 SD.keepFeat = k => SD.FEATS.find(f => f.keep === k) || null;
@@ -91,7 +95,7 @@ SD.Ledger = {
   live() {
     const G = SD.Game, R = G && G.run;
     if (!R || !R.rec || G.replay || G.quiet || (G.state !== 'play' && G.state !== 'shop')) return null;   // quiet: the ghost is stepping
-    if (!this.T || this.T.R !== R) { this.flush(); this.T = { R, hurt: false, whiskey: false, gun: false, focusKills: 0, kills: 0, got: [] }; }   // a night left without finishing still counts its kills
+    if (!this.T || this.T.R !== R) { this.flush(); this.T = { R, hurt: false, whiskey: false, gun: false, focusKills: 0, seamKills: 0, kills: 0, got: [] }; }   // a night left without finishing still counts its kills
     return R;
   },
   wire() {
@@ -107,6 +111,7 @@ SD.Ledger = {
       this.T.kills++;
       if (e && e.d && e.d.boss && SD.feat(e.kind)) this.award(e.kind);
       if (R.anyFocus() && ++this.T.focusKills >= 10) this.award('deadeye');
+      if (e && e.boss && R.waveDef && R.waveDef.boss2 && !R.bossPending && !R.enemies.some(x => x.boss && !x.dead)) this.award('twoatonce');
     });
     on('focusOn', () => { this.T.focusKills = 0; });
     on('blastKills', (R, n) => { if (n >= 5) this.award('onestick'); });
@@ -114,6 +119,7 @@ SD.Ledger = {
     on('buy', (R, item) => { if (item.id === 'whiskey') this.T.whiskey = true; if (SD.WEAPONS[item.id]) this.T.gun = true; });
     on('revive', R => { if (R.phase !== 'clear') this.bump('revives'); });
     on('markedDown', () => this.bump('marked'));
+    on('seamKill', () => { if (++this.T.seamKills >= 10) this.award('online'); });
   },
   // lifetime kills are kept a wave at a time, not on every kill
   flush() { const T = this.T; if (T && T.kills) { const n = T.kills; T.kills = 0; this.bump('kills', n); } },
@@ -125,7 +131,7 @@ SD.Ledger = {
     this.flush();
     const dawn = res.won && R.goal >= 10 && R.mode !== 'daily' && R.mode !== 'contract';
     if (dawn) {
-      this.award(R.mapId === 'rainwire' ? 'dawn2089' : 'dawn1864');
+      this.award(R.mapId === 'rainwire' ? 'dawn2089' : R.mapId === 'seam' ? 'dawnseam' : 'dawn1864');
       if (!T.whiskey) this.award('teetotal');
       if (!T.gun) this.award('oldiron');
       if (R.np > 1) this.award('posse');

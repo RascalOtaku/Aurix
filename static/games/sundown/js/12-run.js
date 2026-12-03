@@ -28,7 +28,7 @@ SD.Run = function (opts) {
   R.clock = 0;                              // minutes after 6 PM
   R.enemies = []; R.bullets = []; R.bombs = []; R.pickups = []; R.parts = []; R.floaters = []; R.decals = []; R.beams = []; R.flashes = [];
   R.score = 0; R.combo = 0; R.comboT = 0; R.kills = 0; R.shots = 0; R.hits = 0; R.bestCombo = 0; R.dmgTaken = 0;
-  R.boss = null; R.banner = null; R.dead = false; R.won = false;
+  R.boss = null; R.boss2 = null; R.banner = null; R.dead = false; R.won = false;
   R.stats = { waves: 0, bounty: 0, crits: 0, dynamite: 0, rift: false };
   R.steps = 0;                              // sim steps taken; a replay is the inputs for each of them
   R.players = [];
@@ -77,6 +77,7 @@ SD.Run.prototype = {
     let b = this.np > 1 ? Math.max(1, Math.round(e.d.bounty * SD.POSSE.bounty)) : e.d.bounty;
     if (this.mods.bounty !== 1) b = Math.round(b * this.mods.bounty);
     if (this.kmods.bounty !== 1) b = Math.round(b * this.kmods.bounty);
+    if (e.seamKill) b *= 2;
     return e.marked ? b * 4 : b;
   },
   lastWave() { return this.mode === 'endless' ? Infinity : this.goal; },
@@ -95,7 +96,7 @@ SD.Run.prototype = {
   },
   magSize(k) { return SD.WEAPONS[k].mag + (k === 'revolver' || k === 'winchester' || k === 'arc' ? this.p.up.cylinder * 2 : (k === 'coach' ? 0 : this.p.up.cylinder)) + (k === 'revolver' ? this.kmods.mag : 0); },
   isRift() { return this.world.rift.on; },     // has midnight torn the map open yet
-  has2089() { return this.map.era === '2089' || this.isRift(); },   // is 2089 tech in play (neon, rift guns)
+  has2089() { return this.map.era === '2089' || this.map.era === 'seam' || this.isRift(); },   // is 2089 tech in play (neon, rift guns)
 
   /* ===================================================================== waves */
   nextWave() {
@@ -178,7 +179,7 @@ SD.Run.prototype = {
     switch (R.phase) {
       case 'intro': if (R.phaseT > 2.4) R.setPhase(R.bossPending ? 'bossIntro' : 'wave'); break;
       case 'rift': R.updateRiftPhase(dt0); break;
-      case 'bossIntro': if (R.phaseT > 3.2) { R.spawnBoss(R.bossPending); R.bossPending = null; R.setPhase('wave'); } break;
+      case 'bossIntro': if (R.phaseT > 3.2) { const two = R.waveDef.boss2; R.spawnBoss(R.bossPending); if (two) { const b = R.boss; R.spawnBoss(two); R.boss2 = R.boss; R.boss = b; R.waveTotal++; } R.bossPending = null; R.setPhase('wave'); } break;
       case 'wave': R.updateSpawns(dt); R.checkClear(); break;
       case 'clear': if (R.phaseT > 2.6) { if (R.isLast()) { R.won = true; R.setPhase('victory'); } else if (R.mods.noShop) R.supply(); else R.setPhase('shop'); } break;
       case 'shop': return;            // the saloon screen drives this phase
@@ -193,6 +194,7 @@ SD.Run.prototype = {
       R.updateBombs(dt);
       R.updatePickups(dt);
       R.world.updateRift(dt0, (ev, x) => R.emit(ev, x));
+      if (R.map.update) R.map.update(R.world, R, dt0);   // the seam, in Act III
       const p = R.p;
       if (R.world.nav.dirty || ((R.t * 5) | 0) !== R._navTick) { R._navTick = (R.t * 5) | 0; R.world.nav.update(p.x, p.y, R.np > 1 ? R.living().filter(q => q !== p) : null); }
     }
@@ -433,11 +435,12 @@ SD.Run.prototype = {
   killEnemy(e, ang) {
     const R = this, p = R.p;
     e.dead = true; e.deadT = 0; e.deathAng = ang || 0;
+    if (R.world.seam && !e.boss && SD.Seam.near(R.world, e.x, e.y)) { e.seamKill = true; R.floaters.push({ x: e.x, y: e.y - 58 - (e.d.lift || 0), v: 'ON THE SEAM X2', t: 1.1, seam: true }); R.emit('seamKill', e); }   // a kill on the seam itself pays double
     if (R.blastDepth) R.blastKills++;
     R.kills++; R.waveKills++;
     R.combo++; R.comboT = 2.6; R.bestCombo = Math.max(R.bestCombo, R.combo);
     const mult = 1 + Math.min(4, Math.floor(R.combo / 5) * 0.5);
-    R.score += Math.round(e.d.score * mult * R.mods.score * (e.marked ? 3 : 1));
+    R.score += Math.round(e.d.score * mult * R.mods.score * (e.marked ? 3 : 1) * (e.seamKill ? 2 : 1));
     p.focus = Math.min(100, p.focus + 7 * (1 + p.up.deadeye * 0.4) * R.kmods.focusGain);
     // bounty: coins that fly out and get pulled to you
     let v = R.bountyOf(e); const n = Math.min(8, Math.ceil(v / 4));
@@ -447,7 +450,7 @@ SD.Run.prototype = {
     if (e.d.fly) R.explode(e.x, e.y, e.boss ? 140 : 38, e.boss ? 0 : 18, 'e', true);
     else if (R.mods.keg && !e.boss) R.explode(e.x, e.y, 42, 30, 'keg', true);   // powder keg: they go up, and take their friends
     if (e.marked) R.emit('markedDown', e, R.bountyOf(e));
-    if (e.boss) { R.boss = null; R.hitstop = 0.3; R.slow = 1.2; }
+    if (e.boss) { if (e === R.boss2) R.boss2 = null; else { R.boss = R.boss2 && !R.boss2.dead ? R.boss2 : null; R.boss2 = null; } R.hitstop = 0.3; R.slow = 1.2; }   // two bosses: the bar moves to whoever is left
     else R.hitstop = Math.max(R.hitstop, 0.03);
     R.emit('kill', e, R.combo);
   },

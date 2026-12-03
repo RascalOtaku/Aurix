@@ -151,6 +151,19 @@ async function main() {
   SD.input.mode = 'pad'; G.draw(); save('33-daily-ghost');
   G.toTitle();
 
+  // act III: the seam. The title, the line on the street, the town torn loose, and the last hour's two bosses
+  SD.Ghost.set(false); G.setPlayers(1); G.setMap('seam'); G.toTitle(); SD.UI.sel = 0; G.t = 40; G.draw(); save('34-title-seam');
+  const near = (R, a, b) => { const d = Math.abs(SD.Seam.x(R.world, R.p.y) - R.p.x); return d > a && d < b; };
+  G.start('story', {}); play(120, { god: true, until: R => R.wave >= 3 && R.phase === 'wave' && near(R, 60, 150) && R.enemies.filter(e => !e.dead).length >= 4 });
+  SD.input.mode = 'kb'; G.draw(); save('35-seam-street');
+  while (G.run.wave < 7) play(60, { god: true, stopAtShop: true }) && (brain.shop(G.run), G.state = 'play', G.run.leaveShop());
+  play(90, { god: true, until: R => R.isRift() && R.phase === 'wave' && near(R, 40, 140) && R.enemies.filter(e => !e.dead).length >= 5 });
+  G.draw(); save('36-seam-torn');
+  while (G.run.wave < 10) play(60, { god: true, stopAtShop: true }) && (brain.shop(G.run), G.state = 'play', G.run.leaveShop());
+  play(40, { god: true, until: R => R.boss && R.boss2 && R.phaseT > 4 && Math.abs(R.boss.x - R.p.x) < 280 && Math.abs(R.boss.y - R.p.y) < 150 && Math.abs(R.boss2.x - R.p.x) < 280 && Math.abs(R.boss2.y - R.p.y) < 150 });
+  G.draw(); save('37-seam-two-bosses');
+  G.toTitle(); G.setMap('sundown'); SD.Ghost.set(true);
+
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
     G.start('story'); const b2 = makeBrain(SD, { seed: 3 }); SD.input.mode = 'pad'; // no mouse crosshair: the bot aims with a stick
