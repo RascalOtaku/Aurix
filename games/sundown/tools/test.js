@@ -1734,6 +1734,31 @@ function stateHash(R) {
     press({ back: true }); G.toTitle(); SD.Ghost.set(true);
   });
 
+  await test('the trailer\'s sound: every effect and every song renders offline from the game\'s own synth', async () => {
+    const { Ctx } = require('./audio-shim');
+    const env = await H.create({ assets: false }), S = env.SD, A = S.audio;
+    env.sandbox.AudioContext = Ctx; A.unlock(); const c = A.ctx; c.seal();
+    eq(A.on, true, 'the synth came up on the offline context');
+    const names = [...new Set((A.play.toString().match(/case '([a-zA-Z]+)'/g) || []).map(m => m.slice(6, -1)))];
+    assert(names.length >= 40, 'found the effects: ' + names.length);
+    const peakOf = (from, to) => { const s = c.samples(); let p = 0; for (let i = Math.floor(from * c.sampleRate); i < Math.min(s.length, to * c.sampleRate); i++) { assert(Number.isFinite(s[i]), 'finite sample'); p = Math.max(p, Math.abs(s[i])); } return p; };
+    let t = 0;
+    const run = (secs, each) => { for (let f = 0; f < secs * 60; f++) { c.currentTime = t; c.renderTo(t); if (each) each(f); A.tick(); t += S.DT; } };
+    for (const n of names) {
+      const t0 = t; A.play(n); run(0.5);
+      assert(peakOf(t0, t) > 1e-3, n + ' made a sound');
+    }
+    run(5);   // let the tails and the echo die away
+    eq(A.sfx.inputs.length, 0, 'every effect let go of its nodes once it finished');
+    assert(peakOf(t - 0.5, t) < 0.02, 'silence after the last effect');
+    for (const song of Object.keys(A.SONGS)) {
+      const t0 = t; A.music(song); run(4);
+      assert(peakOf(t0, t) > 1e-3, song + ' played');
+      assert(A.mus.inputs.length < 400, song + ' keeps its graph small: ' + A.mus.inputs.length);
+    }
+    A.stopMusic(); run(4); eq(A.mus.inputs.length, 0, 'the music let go of its nodes once it stopped');
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);
