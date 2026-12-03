@@ -7,7 +7,7 @@ SD.Game = {
   banner: null, later: [], pending: null, quiet: false,
   cx: 0, cy: 0, hurtV: 0, focusV: 0, riftV: 0, whiteout: 0,
   mode: 'story', daily: null, lastResult: null, mapId: 'sundown', players: 1, opts: {}, custom: { base: 'story', mut: [] },
-  replay: null, lastReplay: null, idle: 0, demoN: 0,
+  replay: null, lastReplay: null, idle: 0, demoN: 0, ghost: null,
   _throttle: {},
 
   init() {
@@ -41,12 +41,15 @@ SD.Game = {
     if (SD.input.coop && SD.input.p1Pad() < 0 && SD.input.mode === 'pad') SD.input.mode = 'kb';   // P2's pad worked the menu; P1 is on the mouse
     // the constructor emits wave 1's intro before this.run is set, so the phase listener skipped it
     SD.bus.emit('phase', this.run.phase, this.run);
+    // the ghost of your best night under the same key, raced step for step (made after the live run, which it never disturbs)
+    this.ghost = SD.Ghost && SD.Ghost.on() ? SD.Ghost.make(this.run, this.scoreKey(this.run)) : null;
     const p = this.run.p; this.cx = p.x + (this.players > 1 ? 13 : 0); this.cy = p.y;
     this.hurtV = 0; this.whiteout = 0; this.lastResult = null;
     this.state = 'play';
     SD.UI.onStart && SD.UI.onStart(this);
   },
   toTitle() {
+    this.ghost = null;
     if (SD.Ledger) SD.Ledger.flush();   // a night left from the pause menu still counts its kills
     this.quiet = true; SD.input.coop = false; this.replay = null; this.idle = 0; this.hurtV = this.whiteout = this.focusV = 0;
     this.run = new SD.Run({ mode: 'story', seed: 1864, map: this.mapId }); // a backdrop; never stepped
@@ -95,7 +98,7 @@ SD.Game = {
     let P; try { P = SD.Replay.player(rep); } catch (e) { SD.UI.toast && SD.UI.toast(e.message, 'r'); return false; }
     this.banner = null; this.later = []; this.pending = null; this.acc = 0; this.quiet = false; this.hurtV = 0; this.whiteout = 0;
     this.replay = { P, rep, speed: 1, paused: false, attract: !!o.attract, from: o.from || 'title', acc: 0, endT: 0, shopsSeen: 0, skipTo: 0 };
-    this.run = P.R; this.mode = rep.mode; SD.input.coop = false;
+    this.run = P.R; this.mode = rep.mode; SD.input.coop = false; this.ghost = null;
     SD.bus.emit('phase', P.R.phase, P.R);
     const p = P.R.p; this.cx = p.x; this.cy = p.y;
     this.state = 'replay';
@@ -163,7 +166,7 @@ SD.Game = {
         if (inp2 && G.carry2) inp2 = G.mergePresses(G.carry2, inp2);
         G.acc += dt; let first = true, n = 0;
         // stop the moment a step opens the saloon: a step taken after it would be stamped past the visit and break the replay
-        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
+        while (G.acc >= SD.DT && n < 6 && G.state === 'play') { G.run.step(first ? inp : G.held(inp), inp2 && (first ? inp2 : G.held(inp2))); if (G.ghost) SD.Ghost.sync(G.ghost, G.run); G.updateCamera(SD.DT); first = false; G.acc -= SD.DT; n++; }
         G.carry = n === 0 ? inp : null; G.carry2 = n === 0 ? inp2 : null;
         if (n >= 6) G.acc = 0;
       }
@@ -223,7 +226,7 @@ SD.Game = {
         G.say(R.mode === 'endless' && R.wave > 10 ? 'WAVE ' + R.wave : (last ? 'LAST WAVE' : 'WAVE ' + R.wave), SD.fmtClock(d.hour * 60) + '  //  ' + R.map.sub(R), { color: R.map.color(R) });
         A.play('wave'); A.music(R.map.music(R));
       } else if (ph === 'bossIntro') {
-        const b = SD.ENEMIES[R.bossPending]; G.say(b.title, b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
+        const b = SD.ENEMIES[R.bossPending], b2 = d.boss2 && SD.ENEMIES[d.boss2]; G.say(b2 ? b.title + ' AND ' + b2.title : b.title, b2 ? 'TWO CENTURIES, ONE STREET, BOTH OF THEM' : b.sub, { color: 'r', dur: 3.2 }); A.play('boss'); A.music('boss'); shake(6);
       } else if (ph === 'clear') {
         const end = R.isLast(), dawn = end && R.wave >= 10;
         G.say(dawn ? 'DAWN' : end ? 'POSTER TORN DOWN' : 'WAVE CLEARED', dawn ? R.map.dawnLine : end ? 'THE BOUNTY IS YOURS' : R.mods.noShop ? 'THE SALOON IS SHUT. A SUPPLY CRATE IS ON ITS WAY' : R.map.shopLine, { color: 'g', dur: 2.4 });
@@ -242,6 +245,10 @@ SD.Game = {
     on('bell', n => { A.play('bell'); if (n === 1) G.say('MIDNIGHT', G.run ? G.run.map.bellLine : '', { color: 'w', dur: 3.4 }); });
     on('riftOpen', () => { A.play('rift'); shake(14); G.whiteout = 0.8; G.riftV = 1; G.say('ZERO HOUR', G.run ? G.run.map.riftLine : '', { color: 'm', subColor: 'c', dur: 3.6 }); SD.input.rumble(1, 600); });
     on('riftSwap', () => { if (G.throttle('swap', 0.09)) A.play('glitch', 0.35); });
+    // the seam (Act III): someone changes century, you cross it, or a kill lands right on it
+    on('seamCross', () => { if (G.throttle('cross', 0.12)) A.play('glitch', 0.5); });
+    on('seamSide', () => { const R = G.run; if (R && R.phase === 'wave' && !(R.boss && !R.boss.dead)) A.music(R.map.music(R)); });
+    on('seamKill', () => { if (G.throttle('seamk', 0.2)) A.play('crit', 0.6); });
     on('shot', (k, w) => {
       A.play(w.sfx, k === 'arc' ? 0.55 : 1); shake(w.kick * 0.55);
       if (w.after) G.after(0.22, () => A.play(w.after, 0.6));
@@ -353,6 +360,7 @@ SD.Game = {
       else if (d.rift) { Rr.circle(d.x, d.y, d.r, '#ff3ec8', 0.18 * a); }
       else { g.globalAlpha = 0.55 * a; g.fillStyle = '#16100a'; g.beginPath(); g.ellipse(d.x + ox, d.y + oy, d.r, d.r * 0.55, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
     }
+    if (M.decorate) M.decorate(G, R, Rr);   // the seam, in Act III
     // flat props (boardwalks) are part of the floor
     for (const f of W.flats) if (Rr.onScreen(f.x, f.y, 60)) Rr.drawSprite(f.sprite, f.row, 0, f.x, f.y, {});
 
@@ -469,7 +477,7 @@ SD.Game = {
     for (const f of R.floaters) {
       const sx = f.x - Rr.cam.x, sy = f.y - Rr.cam.y;
       if (sx < -20 || sx > SD.W + 20 || sy < -20 || sy > SD.H + 20) continue;
-      Rr.text(f.crit ? f.v + '!' : f.v, sx, sy, { align: 'center', color: f.crit ? 'y' : 'w', alpha: Math.min(1, f.t * 3) });
+      Rr.text(f.crit ? f.v + '!' : f.v, sx, sy, { align: 'center', color: f.seam ? 'm' : f.crit ? 'y' : 'w', alpha: Math.min(1, f.t * 3) });
     }
     // the rift wavefront: scanline bands while it spreads
     if (rift && W.rift.r < W.rift.max) {
@@ -530,6 +538,16 @@ SD.Game = {
   queuePlayer(R) {
     if (this.state === 'title') return;
     for (const q of R.players) this.queueGunslinger(R, q);
+    // the ghost's gunslinger, where you rode the same town last time (only when it is the same town)
+    const g = this.ghost;
+    if (g && g.same && this.state !== 'replay' && !g.P.done && SD.Ghost.on()) for (const q of g.P.R.players) {
+      if (q.down) continue;
+      const moving = q.moving, name = moving ? 'Prospector' : 'ProspectorIdle', col = moving ? Math.floor(q.walk) % 8 : Math.floor(this.t * 5) % 4;
+      SD.R.sprite(name, q.dir, col, q.x, q.y, { alpha: 0.45, hue: ['#bfefff', 0.9], sortBias: -1 });
+      const x = q.x, y = q.y, Rr = SD.R; // a pale ring and a tag, so the ghost reads as a ghost and not a stranger
+      Rr.push(y - 0.6, () => { const c = Rr.g; c.globalAlpha = 0.35; c.strokeStyle = '#bfefff'; c.lineWidth = 1; c.beginPath(); c.ellipse(x + Rr.ox(), y + Rr.oy(), 11, 4, 0, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1; });
+      Rr.push(y + 0.4, () => Rr.text('BEST', x - Rr.cam.x, y - 50 - Rr.cam.y, { align: 'center', color: 'c', alpha: 0.6 }));
+    }
   },
   PCOL: ['#ffd166', '#3ff0ff'],
   queueGunslinger(R, p) {

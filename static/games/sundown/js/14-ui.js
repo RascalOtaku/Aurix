@@ -161,9 +161,9 @@ SD.UI = {
     this.bigText('SUNDOWN', SD.W / 2 + 2, 58, 'k', 3, 'center');
     this.bigText('SUNDOWN', SD.W / 2, 56, 'o', 3, 'center');
     const m = SD.map(G.mapId);
-    R.text(m.blurb, SD.W / 2, 118, { align: 'center', color: m.era === '2089' ? 'c' : 'd' });
+    R.text(m.blurb, SD.W / 2, 118, { align: 'center', color: m.era === '2089' ? 'c' : m.era === 'seam' ? 'm' : 'd' });
     const items = this.titleItems();
-    R.panel(SD.W / 2 - 150, 129, 300, items.length * 13 + 10, { corner: m.era === '2089' ? '#3ce0ff' : '#ffd166' });
+    R.panel(SD.W / 2 - 150, 129, 300, items.length * 13 + 10, { corner: m.era === '2089' ? '#3ce0ff' : m.era === 'seam' ? '#ff3ec8' : '#ffd166' });
     this.list(items, this.sel, SD.W / 2 - 132, 136, { w: 276, lh: 13 });
     const act = (items[this.sel] || {}).act, ty = 129 + items.length * 13 + 16, K = SD.KEEPSAKES[SD.Ledger.worn()];
     if (act === 'daily') { // the day's ill wind
@@ -386,7 +386,7 @@ SD.UI = {
     R.panel(X, Y, Wd, H, { corner: open ? '#ffd166' : '#7a5530', alpha: 0.88 });
     let y = Y + 8; const tx = X + 8;
     R.text(c.name, tx, y, { color: open ? 'y' : 'd' }); y += 12;
-    R.text(m.act + ': ' + m.name + ', ' + m.year, tx, y, { color: m.era === '2089' ? 'c' : 'o' }); y += 12;
+    R.text(m.act + ': ' + m.name + ', ' + m.year, tx, y, { color: m.era === '2089' ? 'c' : m.era === 'seam' ? 'm' : 'o' }); y += 12;
     R.text(SD.Bounty.goalText(c), tx, y, { color: 'w' }); R.text(SD.fmtMoney(c.reward) + ' REWARD', X + Wd - 8, y, { align: 'right', color: 'g' }); y += 15;
     // fit the blurb and the rules above the star row: drop the blurb first, then shorten the rules to their names
     const room = Math.floor((Y + H - 70 - y) / 11), blurb = SD.wrap(c.blurb, n);
@@ -548,6 +548,7 @@ SD.UI = {
   pauseItems() {
     const v = SD.audio.vol, pct = x => Math.round(x * 100) + '%';
     return [{ label: 'RESUME', act: 'resume' }, { label: 'MUSIC', act: 'music', right: '< ' + pct(v.music) + ' >' }, { label: 'SOUND', act: 'sfx', right: '< ' + pct(v.sfx) + ' >' },
+      { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' },
       { label: 'RESTART RUN', act: 'restart' }, { label: 'QUIT TO TITLE', act: 'quit' }];
   },
   updatePause(G, inp) {
@@ -563,6 +564,7 @@ SD.UI = {
     const a = items[go].act; SD.audio.play('select');
     if (a === 'resume') G.state = 'play';
     else if (a === 'music' || a === 'sfx') vol(a === 'music' ? 'music' : 'sfx', SD.audio.vol[a === 'music' ? 'music' : 'sfx'] >= 1 ? -1 : 0.1);
+    else if (a === 'ghost') SD.Ghost.set(!SD.Ghost.on());   // off hides it now; on brings it back if this night has one
     else if (a === 'restart') G.start(G.mode);
     else if (a === 'quit') G.toTitle();
   },
@@ -570,9 +572,9 @@ SD.UI = {
     const R = SD.R; this.hits = [];
     this.shade(0.6);
     R.text('PAUSED', SD.W / 2, 92, { align: 'center', scale: 2, color: 'y' });
-    R.panel(SD.W / 2 - 110, 124, 220, 96, { corner: '#ffd166' });
+    R.panel(SD.W / 2 - 110, 124, 220, 113, { corner: '#ffd166' });
     this.list(this.pauseItems(), this.pauseSel, SD.W / 2 - 94, 134, { w: 196, lh: 17 });
-    R.text(SD.TIPS[(SD.Game.run.wave + 2) % SD.TIPS.length], SD.W / 2, 240, { align: 'center', color: 'd' });
+    R.text(SD.TIPS[(SD.Game.run.wave + 2) % SD.TIPS.length], SD.W / 2, 250, { align: 'center', color: 'd' });
   },
 
   /* ------------------------------------------------------------------ the Last Chance Saloon */
@@ -756,14 +758,16 @@ SD.UI = {
     R.text(SD.fmtMoney(p.money), SD.W - 8, 6, { align: 'right', scale: 2, color: 'y' });
     R.text(String(Run.score), SD.W - 8, 27, { align: 'right', color: 'w' });
     if (Run.combo >= 2) { const m = 1 + Math.min(4, Math.floor(Run.combo / 5) * 0.5); R.text('x' + Run.combo + ' COMBO' + (m > 1 ? '  ' + m + 'X' : ''), SD.W - 8, 39, { align: 'right', color: Run.combo >= 10 ? 'm' : 'o', alpha: Math.min(1, Run.comboT) }); }
+    if (G.ghost && G.state !== 'replay' && SD.Ghost.on()) { const L = SD.Ghost.label(G.ghost, Run); R.text(L.text, SD.W - 8, 51, { align: 'right', color: L.color, alpha: 0.85 }); }
     // boss bar
-    const b = Run.boss;
-    if (b && !b.dead) {
-      const bw = 260, bx = SD.W / 2 - bw / 2, by = 52;
-      R.text(b.d.title, SD.W / 2, by - 12, { align: 'center', color: 'r' });
+    // two at once (the seam's last hour): a bar each, side by side
+    const bars = [Run.boss, Run.boss2].filter(b => b && !b.dead), two = bars.length > 1;
+    bars.forEach((b, k) => {
+      const bw = two ? 190 : 260, bx = two ? SD.W / 2 + (k ? 8 : -8 - bw) : SD.W / 2 - bw / 2, by = 52;
+      R.text(b.d.title, bx + bw / 2, by - 12, { align: 'center', color: 'r' });
       R.bar(bx, by, bw, 6, b.hp / b.maxHp, b.d.rift ? '#ff3ec8' : '#c0392b', '#1a0a0a');
       for (const f of [1 / 3, 2 / 3]) R.rect(bx + Math.round(bw * f), by, 1, 6, '#000', 0.7);
-    }
+    });
     // off-screen markers
     for (const e of Run.enemies) {
       if (e.dead || e.spawnT > 0) continue;

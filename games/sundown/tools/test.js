@@ -927,6 +927,131 @@ function stateHash(R) {
     G.toTitle(); clearLedger();
   });
 
+  await test('the ghost of your best rides the daily alongside you, step for step, and never changes your night', async () => {
+    const E = await H.create(), S = E.SD, G = S.Game;   // a fresh town: no bests kept from the other tests
+    G.init(); G.setPlayers(1); G.setMap('sundown');
+    const ride = (frames, each) => {
+      const B = makeBrain(S, { seed: 9, skill: 1 });
+      for (let i = 0; i < frames; i++) {
+        if (G.state === 'shop') { B.shop(G.run); G.state = 'play'; G.run.leaveShop(); }
+        G.stepFrame(S.DT, B.think(G.run)); if (each) each(i);
+      }
+    };
+    G.start('daily', {}); eq(G.ghost, null, 'no best yet, no ghost');
+    ride(60 * 45); eq(G.state, 'play', 'the bot lives through it'); const first = { steps: G.run.steps, score: G.run.score, kills: G.run.kills, x: G.run.p.x, y: G.run.p.y, hash: S.Replay.stateHash(G.run) };
+    assert(first.score > 0, 'the bot scored'); G.finish(false); assert(G.lastResult.newBest, 'a best was kept');
+    G.start('daily', {}); const g = G.ghost; assert(g && g.same, 'the daily has a ghost in the same town'); eq(g.best, first.score);
+    let apart = 0;
+    ride(60 * 45, () => { if (g.P.R.steps !== G.run.steps || g.P.R.score !== G.run.score || g.P.R.p.x !== G.run.p.x) apart++; });
+    eq(apart, 0, 'the same inputs: the ghost keeps exact pace');
+    eq(G.run.steps, first.steps); eq(G.run.score, first.score); eq(S.Replay.stateHash(G.run), first.hash, 'the ghost changed nothing in the live night');
+    const L = S.Ghost.label(g, G.run); eq(L.text, 'VS BEST +0'); G.draw();
+    // its events were silent: lifetime kills count each live night once
+    G.finish(false); eq(S.Ledger.stats().kills, first.kills * 2, 'the ghost wrote nothing in the ledger');
+    assert(S.Replay.verify(JSON.parse(JSON.stringify(G.lastReplay))).verified, 'a night raced against a ghost still verifies');
+    // the pause menu switches it off; the next night has none
+    G.start('daily', {}); assert(G.ghost); ride(30);
+    { const said = [], text0 = S.R.text; S.R.text = function (t, ...a) { said.push(t); return text0.call(this, t, ...a); };
+      try { G.draw(); } finally { S.R.text = text0; }
+      assert(said.includes('BEST'), 'the same town draws the ghost with its BEST tag'); }
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { pause: true })); eq(G.state, 'pause');
+    S.UI.pauseSel = S.UI.pauseItems().findIndex(i => i.act === 'ghost'); G.draw();
+    G.stepFrame(S.DT, Object.assign(S.blankInput(), { confirm: true })); eq(S.Ghost.on(), false); eq(S.UI.pauseItems()[S.UI.pauseSel].right, 'OFF'); G.draw();
+    G.start('daily', {}); eq(G.ghost, null, 'off: no ghost');
+    S.Ghost.set(true);
+    // another seed: the pace is raced, but no gunslinger is drawn
+    G.start('story', {}); ride(60 * 5); G.run.score = 900; G.finish(false);
+    G.start('story', {}); const h = G.ghost; assert(h, 'a story best has a ghost');
+    assert(h.rep.seed !== G.run.seed, 'a story night rolls a new town'); eq(h.same, false, 'another town: not the same');
+    ride(60 * 3); assert(!h.P.done, 'the ghost is still riding');
+    { const d = S.Ghost.delta(h, G.run), Lh = S.Ghost.label(h, G.run);
+      eq(Lh.text, 'VS BEST ' + (d >= 0 ? '+' : '-') + Math.abs(d)); eq(Lh.color, d >= 0 ? 'g' : 'o'); }
+    { // the pace is raced, but its gunslinger and BEST tag are drawn only in the same town
+      const said = [], text0 = S.R.text; S.R.text = function (t, ...a) { said.push(t); return text0.call(this, t, ...a); };
+      try { G.draw(); } finally { S.R.text = text0; }
+      assert(!said.includes('BEST'), 'no BEST tag in another town'); assert(said.some(t => /^VS BEST /.test(t)), 'the HUD still races it'); }
+    // a best that breaks partway is dropped, and the live night carries on
+    { const adv = h.P.advance; h.P.advance = () => { throw new Error('torn replay'); };
+      const s0 = G.run.steps; ride(10); h.P.advance = adv;
+      eq(G.ghost, null, 'a broken ghost is dropped'); assert(G.run.steps > s0 && G.state === 'play', 'the night goes on'); G.draw(); }
+    // a broken best is no ghost, and the night still starts
+    const key = G.scoreKey(G.run); S.store.setRaw('replay.best.' + key, '{"fmt":"sundown-replay","st":[1]}');
+    G.start('story', {}); eq(G.ghost, null); eq(G.state, 'play');
+    G.toTitle(); eq(G.ghost, null);
+  });
+
+  await test('the seam: a third map laid out fresh from each seed, every prop in the century of its side, and the line sweeps the town after midnight', () => {
+    assert(SD.MAP_ORDER.includes('seam') && SD.WAVES_SEAM.length === 10, 'act III is on the map list');
+    const lay = R => R.world.props.map(p => p.forms[0] + '@' + Math.round(p.x) + ',' + Math.round(p.y)).join(';');
+    const a = new SD.Run({ mode: 'story', seed: 11, map: 'seam' }), b = new SD.Run({ mode: 'story', seed: 11, map: 'seam' }), c = new SD.Run({ mode: 'story', seed: 12, map: 'seam' });
+    eq(lay(a), lay(b), 'one seed, one town'); assert(lay(a) !== lay(c), 'another seed, another town');
+    const W = a.world, S = SD.Seam;
+    for (const p of W.props) eq(p.name, p.forms[S.side(W, p.x, p.y) === 'a' ? 0 : 1], p.forms.join('/') + ' wrong century');
+    for (let j = 0; j < W.rows; j += 3) for (let i = 0; i < W.cols; i += 5) eq(W.at(i, j), S.side(W, i * 32 + 16, j * 32 + 16) === 'a' ? W.tile[j * W.cols + i] : W.tile2[j * W.cols + i]);
+    assert(a.has2089(), 'both centuries are in play from the first wave');
+    // before midnight it keeps near the middle; after, it reaches both ends of town
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < 60 * 150; i++) { S.update(W, a, SD.DT); lo = Math.min(lo, W.seam.c); hi = Math.max(hi, W.seam.c); }
+    assert(lo > W.w / 2 - 260 && hi < W.w / 2 + 260, 'evening drift ' + lo + '..' + hi);
+    W.startRift(); lo = 1e9; hi = -1e9;
+    const was = W.props.map(p => p.name).join();
+    for (let i = 0; i < 60 * 60; i++) { S.update(W, a, SD.DT); lo = Math.min(lo, W.seam.c); hi = Math.max(hi, W.seam.c); }
+    assert(lo < 200 && hi > W.w - 200, 'the torn seam sweeps end to end ' + lo + '..' + hi);
+    assert(W.props.map(p => p.name).join() !== was, 'props changed century as it passed');
+    for (const p of W.props) eq(p.name, p.forms[S.side(W, p.x, p.y) === 'a' ? 0 : 1]);
+  });
+
+  await test('on the seam an outlaw who crosses comes out a glitch, a kill on the line pays double, and the last hour brings two bosses', () => {
+    const R = fresh({ map: 'seam', seed: 9 }), W = R.world, S = SD.Seam;
+    W.seam.c = 300; W.seam.amp = 0;
+    const e = R.spawnEnemy('outlaw', 200, 300); e.spawnT = 0; e.hp = e.maxHp / 2;
+    const f = R.spawnEnemy('rustler', 210, 360); f.spawnT = 0;
+    W.seam.ph = -Math.PI / 2; W.seam.amp = W.w / 2 - 40;   // the line jumps west past them: they stand in 2089 now
+    S.update(W, R, SD.DT);
+    eq(e.kind, 'glitch', 'the outlaw is a glitch now'); assert(Math.abs(e.hp / e.maxHp - 0.5) < 0.01, 'and keeps its wounds');
+    eq(f.kind, 'rustler', 'a rustler is a rustler in any century'); eq(e.crossed, 1); assert(!f.crossed);
+    // every pair settles in one swap: a bandit and a bomber in 2089 change once and stay changed
+    for (const [a, b] of Object.entries(SD.SEAM_PAIRS)) { eq(SD.SEAM_PAIRS[b], a, a + ' comes back'); assert(SD.SEAM_ERA(a) !== SD.SEAM_ERA(b), a + ' and ' + b + ' are of different centuries'); }
+    { const bd = R.spawnEnemy('bandit', 220, 320), bm = R.spawnEnemy('bomber', 230, 340); bd.spawnT = bm.spawnT = 0;
+      for (let i = 0; i < 5; i++) S.update(W, R, SD.DT);
+      eq(bd.kind, 'enforcer'); eq(bm.kind, 'drone'); eq(bd.crossed, 1, 'one crossing, not a flicker'); eq(bm.crossed, 1);
+      bd.dead = bm.dead = true; }
+    W.seam.ph = Math.PI / 2; W.seam.amp = W.w / 2 - 40; S.update(W, R, SD.DT); eq(e.kind, 'outlaw', 'and back again');
+    // a kill on the line, and one well off it
+    W.seam.amp = 0; W.seam.ph = 0; W.seam.c = 800; S.update(W, R, SD.DT);
+    const y = 700, on = R.spawnEnemy('outlaw', S.x(W, y), y), away = R.spawnEnemy('outlaw', S.x(W, y) - 300, y);
+    R.combo = 0; let s0 = R.score; R.killEnemy(on, 0); const dOn = R.score - s0; assert(on.seamKill, 'on the seam');
+    R.combo = 0; s0 = R.score; R.killEnemy(away, 0); const dOff = R.score - s0; assert(!away.seamKill);
+    eq(dOn, dOff * 2, 'double score on the seam'); eq(R.bountyOf(on), R.bountyOf(away) * 2, 'and double bounty');
+    // the last wave: both bosses come out, and the bar moves to whoever is left
+    const L = new SD.Run({ mode: 'story', seed: 9, map: 'seam' });
+    while (L.wave < 10) L.nextWave();
+    L.enemies.length = 0; L.queue = [];
+    L.setPhase('bossIntro'); L.phaseT = 3.3; L.step(SD.blankInput());
+    const bosses = L.enemies.filter(x => x.boss).map(x => x.kind).sort().join();
+    eq(bosses, 'marshal,revenant'); eq(L.boss.kind, 'revenant'); eq(L.boss2.kind, 'marshal');
+    L.killEnemy(L.boss, 0); L.step(SD.blankInput()); eq(L.boss && L.boss.kind, 'marshal', 'the bar moves to the marshal');
+    // played live, the ledger notices: ten kills on the line, both last bosses, and dawn on the seam
+    clearLedger(); const G = SD.Game; G.init(); G.setPlayers(1); G.setMap('seam'); G.start('story', {});
+    for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, SD.blankInput(), null); G.draw();
+    const P = G.run, PW = P.world;
+    for (let k = 0; k < 10; k++) { const yy = 300 + k * 40; P.killEnemy(P.spawnEnemy('outlaw', S.x(PW, yy), yy), 0); }
+    assert(SD.Ledger.has('online'), 'ten on the line');
+    while (P.wave < 10) P.nextWave();
+    P.enemies.length = 0; P.queue = []; P.hitstop = 0; P.setPhase("bossIntro"); P.phaseT = 3.3; P.step(SD.blankInput()); assert(P.boss2, "two bosses out");
+    P.killEnemy(P.boss2, 0); assert(!SD.Ledger.has('twoatonce'), 'one of two is not both');
+    P.killEnemy(P.boss, 0); assert(SD.Ledger.has('twoatonce'), 'both');
+    G.finish(true); assert(SD.Ledger.has('dawnseam') && !SD.Ledger.has('dawn1864'), 'dawn on the seam is its own feat'); G.draw();
+    G.toTitle(); G.setMap('sundown'); clearLedger();
+  });
+
+  await test('a night on the seam plays back exactly, crossings and all', () => {
+    const a = recordRun({ secs: 160, seed: 23, map: 'seam', god: true });
+    assert(a.R.wave >= 2, 'got somewhere: wave ' + a.R.wave);
+    eq(a.rep.map, 'seam'); assert(SD.Replay.verify(clone(a.rep)).verified, 'seam night verified');
+    const x = clone(a.rep); x.map = 'rainwire'; assert(!SD.Replay.verify(x).verified, 'the same inputs on another map are another night');
+  });
+
   console.log('Zero Hour: Sundown tests\n' + results.join('\n'));
   console.log(failed ? failed + ' failed' : 'all ' + results.length + ' passed');
   process.exit(failed ? 1 : 0);
