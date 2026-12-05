@@ -32,6 +32,7 @@ async function main() {
     return false;
   };
   G.init();
+  SD.Opts.set('coach', 1);   // the old-timer stays quiet in the gallery; coachShots turns him on
   SD.input.mouse.x = 400; SD.input.mouse.y = 200;
   // bad blood: the title row, the man coming back for you, him on the street, the end screen that names him, the poster and Boot Hill
   const feudShots = () => {
@@ -157,6 +158,15 @@ async function main() {
     SD.UI.pauseSub = 'options'; SD.Opts.open(); SD.Opts.sel = 3; G.draw(); save('89-pause-options');
     SD.UI.pauseSub = null; G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
   };
+  // the old-timer: his first word on a fresh profile, over the street on night one
+  const coachShots = () => {
+    SD.Opts.set('coach', 0); SD.Coach.forget();
+    SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown'); G.start('story', {}); SD.input.mode = 'kb';
+    play(6, { god: true, until: () => SD.Coach.cur && SD.Coach.cur.id === 'move' && SD.Coach.cur.t > 0.6 });
+    G.draw(); save('90-old-timer');
+    SD.Coach.forget(); SD.Opts.set('coach', 1); G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
+  };
+  if (args.includes('--coach')) { coachShots(); return; }
   if (args.includes('--shadow')) { shadowShots(); return; }
   if (args.includes('--options')) { optionsShots(); return; }
   if (args.includes('--photo')) { photoShots(); return; }
@@ -342,6 +352,7 @@ async function main() {
   photoShots();
   shadowShots();
   optionsShots();
+  coachShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;

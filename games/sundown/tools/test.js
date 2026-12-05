@@ -1768,6 +1768,38 @@ function stateHash(R) {
     G.toTitle(); SD.store.del(O.KEY); O.reset(); SD.audio.setVol(vol0);
   });
 
+  await test('the old-timer: one word of advice the first time something comes up, never twice, never for what you already did', () => {
+    const G = SD.Game, C = SD.Coach, O = SD.Opts, bl = () => SD.blankInput(), step = (o, n) => { for (let i = 0; i < (n || 1); i++) G.stepFrame(SD.DT, Object.assign(bl(), o || {})); };
+    G.init(); SD.store.del(O.KEY); O.reset(); C.forget(); SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown'); SD.input.mode = 'kb';
+    eq(O.get('coach'), 0, 'on by default'); assert(O.items().some(i => i.act === 'coach'), 'the options can turn it off');
+    G.start('story', {}); step({}, 150);
+    assert(C.cur && C.cur.id === 'move', 'the first night opens with how to move: ' + JSON.stringify(C.cur));
+    { const said = [], t0 = SD.R.text; SD.R.text = function (s, ...a) { said.push(s); return t0.call(this, s, ...a); }; try { G.draw(); } finally { SD.R.text = t0; }
+      assert(said.includes(SD.COACH.LINES.move.kb) && said.includes('THE OLD-TIMER'), 'the line is on screen'); }
+    eq(C.has('move'), true, 'said once is kept');
+    // something done on your own is never explained: fan the hammer before the old-timer gets to it
+    step({ alt: true }); step({}, 2); eq(C.has('fan'), true, 'fanning marks it'); assert(!C.queue.includes('fan'));
+    // the first bullet that finds you brings up the dash, after the gap
+    const R = G.run, p = R.p; p.inv = 0; R.hurtPlayer(3, p.x + 20, p.y); assert(C.queue.includes('dash') || (C.cur && C.cur.id === 'dash'), 'dash is due');
+    let n = 0; while (!(C.cur && C.cur.id === 'dash') && n++ < 60 * 20) { p.hp = Math.max(p.hp, 50); step({}); }
+    assert(C.cur && C.cur.id === 'dash', 'dash said'); eq(C.line('dash'), SD.COACH.LINES.dash.kb);
+    SD.input.mode = 'pad'; eq(C.line('dash'), SD.COACH.LINES.dash.pad, 'the pad hears its own buttons'); SD.input.mode = 'kb';
+    // a full focus meter
+    p.focus = 100; step({}); assert(C.has('focus') || C.queue.includes('focus'), 'focus is due');
+    // the next night does not start over
+    G.start('story', {}); step({}, 150); assert(!(C.cur && C.cur.id === 'move'), 'move is not said twice');
+    // kept between visits
+    C.reset(); eq(C.has('move'), true); eq(C.has('dash'), true);
+    // off: a fresh player hears nothing
+    C.forget(); O.set('coach', 1); G.start('story', {}); step({}, 200); eq(C.cur, null, 'off: silent'); eq(C.has('move'), false, 'off: nothing marked said');
+    // a replay of a night says nothing either
+    O.set('coach', 0); C.forget(); G.finish(false);
+    const rep = G.lastReplay; assert(rep, 'a replay to watch'); G.watch(rep); eq(G.state, 'replay');
+    for (let i = 0; i < 200 && G.state === 'replay'; i++) G.stepFrame(SD.DT, bl()); eq(C.cur, null, 'a replay is quiet'); eq(C.has('move'), false);
+    G.endReplay && G.state === 'replay' && G.endReplay();
+    G.toTitle(); SD.store.del(O.KEY); O.reset(); C.forget(); SD.Ghost.set(true);
+  });
+
   await test('the trailer\'s sound: every effect and every song renders offline from the game\'s own synth', async () => {
     const { Ctx } = require('./audio-shim');
     const env = await H.create({ assets: false }), S = env.SD, A = S.audio;

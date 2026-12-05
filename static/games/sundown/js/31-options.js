@@ -5,6 +5,7 @@ SD.OPTS = {
   shake: { name: 'SCREEN SHAKE', vals: ['FULL', 'HALF', 'OFF'], k: [1, 0.5, 0], tip: 'HOW HARD THE STREET JUMPS WHEN THE GUNS GO OFF' },
   flash: { name: 'FLASHES', vals: ['FULL', 'SOFT'], k: [1, 0.25], tip: 'SOFT DIMS THE WHITE FLASHES AND THE FLICKER AFTER MIDNIGHT' },
   rumble: { name: 'PAD RUMBLE', vals: ['ON', 'OFF'], k: [1, 0], tip: 'WHETHER A CONTROLLER SHAKES IN YOUR HANDS' },
+  coach: { name: 'OLD-TIMER TIPS', vals: ['ON', 'OFF'], k: [1, 0], tip: 'A WORD OF ADVICE THE FIRST TIME SOMETHING COMES UP' },
 };
 SD.Opts = {
   KEY: 'opts', v: null, sel: 0,
