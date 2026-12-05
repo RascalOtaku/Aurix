@@ -17,7 +17,7 @@ SD.R = {
     if (c.shake > 0) { c.sx = (SD.fx() * 2 - 1) * c.shake; c.sy = (SD.fx() * 2 - 1) * c.shake; c.shake = Math.max(0, c.shake * 0.88 - 0.05); }
     else { c.sx = c.sy = 0; }
   },
-  shake(a) { this.cam.shake = Math.min(14, Math.max(this.cam.shake, a)); },
+  shake(a) { if (SD.Opts) a *= SD.Opts.shakeK(); if (!(a > 0)) return; this.cam.shake = Math.min(14, Math.max(this.cam.shake, a)); },   // the options can halve it or stop it
   ox() { return Math.round(-this.cam.x + this.cam.sx); },
   oy() { return Math.round(-this.cam.y + this.cam.sy); },
   onScreen(x, y, pad) { pad = pad || 96; return x > this.cam.x - pad && x < this.cam.x + SD.W + pad && y > this.cam.y - pad && y < this.cam.y + SD.H + pad * 2; },

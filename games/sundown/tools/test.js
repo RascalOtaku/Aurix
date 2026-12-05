@@ -1734,6 +1734,40 @@ function stateHash(R) {
     press({ back: true }); G.toTitle(); SD.Ghost.set(true);
   });
 
+  await test('options: shake, flashes and rumble are kept, reached from the title and the pause menu, and never touch the night', () => {
+    const G = SD.Game, U = SD.UI, O = SD.Opts, bl = () => SD.blankInput(), press = o => G.stepFrame(SD.DT, Object.assign(bl(), o));
+    SD.store.del(O.KEY); O.reset(); const vol0 = Object.assign({}, SD.audio.vol);
+    eq(O.get('shake'), 0); eq(O.shakeK(), 1); eq(O.flashK(), 1); eq(O.rumbleOn(), true);
+    // from the title: the row opens the screen, right steps a setting, back comes home
+    G.toTitle(); U.sel = U.titleItems().findIndex(i => i.act === 'options'); assert(U.sel > 0, 'the title has an OPTIONS row');
+    press({ confirm: true }); eq(U.screen, 'options'); G.draw();
+    O.sel = O.items().findIndex(i => i.act === 'shake'); press({ right: true }); eq(O.get('shake'), 1, 'half'); eq(O.shakeK(), 0.5);
+    press({ right: true }); eq(O.get('shake'), 2, 'off'); press({ right: true }); eq(O.get('shake'), 0, 'wraps to full'); press({ left: true }); eq(O.get('shake'), 2, 'left wraps back to off');
+    SD.R.cam.shake = 0; SD.R.shake(9); eq(SD.R.cam.shake, 0, 'no shake when it is off');
+    O.sel = O.items().findIndex(i => i.act === 'flash'); press({ confirm: true }); eq(O.flashK(), 0.25, 'soft flashes');
+    O.sel = O.items().findIndex(i => i.act === 'rumble'); press({ confirm: true }); eq(O.rumbleOn(), false);
+    { let shook = 0; env.sandbox.navigator = { getGamepads: () => [{ connected: true, id: 'pad', axes: [0, 0, 0, 0], buttons: [], vibrationActuator: { playEffect: () => { shook++; } } }] };
+      SD.input.rumble(1, 100); eq(shook, 0, 'rumble off: the pad stays still'); O.set('rumble', 0); SD.input.rumble(1, 100); eq(shook, 1, 'rumble on'); O.set('rumble', 1); env.sandbox.navigator = undefined; }
+    O.sel = O.items().findIndex(i => i.act === 'music'); const m0 = SD.audio.vol.music; press({ left: true }); assert(SD.audio.vol.music < m0 || m0 === 0, 'left turns the music down');
+    // the controls page lives inside the options, and comes back to them
+    O.sel = O.items(true).findIndex(i => i.act === 'controls'); assert(O.sel > 0, 'a CONTROLS row'); press({ confirm: true }); eq(U.screen, 'controls'); G.draw();
+    press({ back: true }); eq(U.screen, 'options', 'back from the controls lands on the options');
+    G.draw(); press({ back: true }); eq(U.screen, 'title');
+    // kept: a fresh read of the store sees the same choices
+    O.reset(); eq(O.get('shake'), 2); eq(O.get('flash'), 1); eq(O.get('rumble'), 1);
+    // a stored value out of range falls back to the first
+    SD.store.set(O.KEY, { shake: 9, flash: -1 }); O.reset(); eq(O.get('shake'), 0); eq(O.get('flash'), 0); O.set('shake', 2); O.set('flash', 1);
+    // from the pause menu, and back to the pause list on the same row
+    G.setPlayers(1); G.setMap('sundown'); G.start('story', {}); press({}); press({ pause: true }); eq(G.state, 'pause');
+    U.pauseSel = U.pauseItems().findIndex(i => i.act === 'options'); press({ confirm: true }); eq(U.pauseSub, 'options'); G.draw();
+    press({ back: true }); eq(G.state, 'pause', 'backing out of the options stays paused'); eq(U.pauseSub, null); eq(U.pauseItems()[U.pauseSel].act, 'options');
+    G.draw(); press({ back: true }); eq(G.state, 'play');
+    // the same seed plays out the same with shake and flashes off as on
+    const night = () => { const R = new SD.Run({ seed: 4242 }); autoplay(SD, R, 25, { god: true }); return stateHash(R); };
+    const off = night(); O.set('shake', 0); O.set('flash', 0); eq(night(), off, 'the options never reach the simulation');
+    G.toTitle(); SD.store.del(O.KEY); O.reset(); SD.audio.setVol(vol0);
+  });
+
   await test('the trailer\'s sound: every effect and every song renders offline from the game\'s own synth', async () => {
     const { Ctx } = require('./audio-shim');
     const env = await H.create({ assets: false }), S = env.SD, A = S.audio;

@@ -87,6 +87,7 @@ SD.input = {
   },
   rumble(strong, ms, index) {
     if (index != null && index < 0) return; // that player is on the keyboard
+    if (SD.Opts && !SD.Opts.rumbleOn()) return;   // turned off in the options
     try {
       const p = this.pads()[index || 0];
       if (p && p.vibrationActuator) p.vibrationActuator.playEffect('dual-rumble', { duration: ms || 120, strongMagnitude: strong, weakMagnitude: strong * 0.6 });

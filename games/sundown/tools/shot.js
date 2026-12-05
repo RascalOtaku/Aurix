@@ -148,7 +148,17 @@ async function main() {
     for (let i = 0; i < 40; i++) G.stepFrame(SD.DT, bl()); G.draw(); save('84-shadow-over');
     G.duel = null; G.toTitle(); SD.store.del('duel.self'); SD.store.set('duel.beat', 0); SD.UI.screen = 'title';
   };
+  // options: the screen from the title, and the same list over a paused night
+  const optionsShots = () => {
+    G.toTitle(); SD.UI.sel = SD.UI.titleItems().findIndex(i => i.act === 'options'); G.t = 40; G.draw(); save('86-title-options-row');
+    SD.UI.screen = 'options'; SD.Opts.open(); SD.Opts.sel = 2; G.draw(); save('87-options');
+    SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown'); G.start('story', {}); SD.input.mode = 'kb'; play(20, { god: true, until: R => R.phase === 'wave' && R.enemies.filter(e => !e.dead).length >= 3 });
+    G.stepFrame(SD.DT, Object.assign(SD.blankInput(), { pause: true })); G.draw(); save('88-pause-menu');
+    SD.UI.pauseSub = 'options'; SD.Opts.open(); SD.Opts.sel = 3; G.draw(); save('89-pause-options');
+    SD.UI.pauseSub = null; G.toTitle(); SD.UI.screen = 'title'; SD.Ghost.set(true);
+  };
   if (args.includes('--shadow')) { shadowShots(); return; }
+  if (args.includes('--options')) { optionsShots(); return; }
   if (args.includes('--photo')) { photoShots(); return; }
   if (args.includes('--almanac')) { almanacShots(); return; }
   if (args.includes('--novel')) { novelShots(); return; }
@@ -331,6 +341,7 @@ async function main() {
   almanacShots();
   photoShots();
   shadowShots();
+  optionsShots();
 
   if (args.includes('--gif')) {
     const frames = path.join(OUT, 'frames.rgb'); const fd = fs.openSync(frames, 'w'); let n = 0;
