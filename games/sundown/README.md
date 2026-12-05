@@ -123,6 +123,13 @@ things for comfort: SCREEN SHAKE (full, half or off), FLASHES (full, or soft, wh
 flashes and the flicker after midnight) and PAD RUMBLE. They are kept between visits, and none of them
 reach the simulation: a night plays out the same with them on or off.
 
+**The old-timer.** On a first night an old hand says one line at the bottom of the screen when something
+first comes up: how to move and fire, the dash after the first bullet finds you, reloading before the
+cylinder runs dry, fanning the hammer, a full focus meter, a crowd worth a stick of dynamite, a second gun.
+Each line is said once, ever, in the words of whatever you play with (keys, pad or touch), and anything
+you already did on your own is never explained. OLD-TIMER TIPS in the options turns him off. He stays
+quiet in replays and never touches the simulation.
+
 **The Long Trail.** THE LONG TRAIL on the title is one long night ridden across the first three towns, in
 five legs of two hours each: dusk, nightfall, eleven o'clock, zero hour and the hours before dawn.
 Between legs you make camp, and the route forks three ways, one fork to a town. You can only cross to
@@ -285,11 +292,12 @@ static/games/sundown/
   js/29-shadow.js   your shadow: what it learns of your draw, and the duelist it makes of it
   js/30-chart.js    the map of the night: the trail, the graves and the chapters drawn on one page
   js/31-options.js  options: music and sound, screen shake, flashes and rumble
+  js/32-coach.js    the old-timer: one line of advice the first time something comes up
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           87 headless tests
+  test.js           88 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
@@ -316,7 +324,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 87 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 88 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse

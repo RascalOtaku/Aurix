@@ -18,6 +18,7 @@ SD.Game = {
     this.custom = { base: cu.base === 'endless' ? 'endless' : 'story', mut: SD.normMut(cu.mut) };
     this.wire();
     if (SD.Ledger) SD.Ledger.wire();
+    if (SD.Coach) { SD.Coach.reset(); SD.Coach.wire(this); }
     this.toTitle();
   },
 
@@ -280,6 +281,7 @@ SD.Game = {
     G.later = G.later.filter(L => !L.done);
     if (G.pending) { G.pending.t -= dt; if (G.pending.t <= 0) { const p = G.pending; G.pending = null; G.finish(p.won); } }
     if (G.banner) { G.banner.t += dt; if (G.banner.t > G.banner.dur) G.banner = null; }
+    if (SD.Coach && G.state === 'play') SD.Coach.tick(G, dt);
     G.hurtV = Math.max(0, G.hurtV - dt * 1.6);
     G.whiteout = Math.max(0, G.whiteout - dt * 1.2);
     const R = G.run;

@@ -976,6 +976,7 @@ SD.UI = {
       R.text(B.title, SD.W / 2 - slide, 120, { align: 'center', scale: 2, color: B.color, alpha: a });
       R.text(B.sub, SD.W / 2 + slide, 146, { align: 'center', color: B.subColor, alpha: a });
     }
+    if (SD.Coach) SD.Coach.draw(G);
     const rb = (G.state === 'play' || G.state === 'pause') && SD.Ledger && SD.Ledger.ribbon(G.t);
     if (rb) { // a feat just written down
       const a = Math.min(1, rb.age * 5, (4 - rb.age) * 2), str = 'IN THE LEDGER: ' + rb.feat.name, w = R.textWidth(str) + 16;

@@ -19,6 +19,7 @@ async function main() {
   const { SD, canvas, sandbox } = await H.create();
   const G = SD.Game, A = SD.audio, W = SD.W, Hh = SD.H, R = SD.R;
   G.init();
+  SD.Opts.set('coach', 1);   // no tips in the trailer
   sandbox.AudioContext = Ctx; A.unlock(); const ac = A.ctx; ac.seal();
   A.setVol({ master: 0.8, sfx: 0.75, music: 0.7 });
   const video = path.join(OUT, 'trailer.video.mp4'), wav = path.join(OUT, 'trailer.wav');
