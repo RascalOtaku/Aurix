@@ -596,7 +596,7 @@ SD.Game = {
       for (let i = 0; i < 6; i++) { const y = SD.fx.int(0, SD.H - 6); Rr.rect(0, y, SD.W, SD.fx.int(1, 5), SD.fx() < 0.5 ? '#ff3ec8' : '#3ff0ff', 0.18 * k2); }
     }
     if (rift) G.riftV = Math.max(0.12, G.riftV - SD.DT * 0.4);
-    if (rift && SD.fx() < 0.02 * G.riftV * 6) { const y = SD.fx.int(0, SD.H); Rr.rect(0, y, SD.W, 1, '#3ff0ff', 0.3); }
+    if (rift && SD.fx() < 0.02 * G.riftV * 6 * SD.Opts.flashK()) { const y = SD.fx.int(0, SD.H); Rr.rect(0, y, SD.W, 1, '#3ff0ff', 0.3); }
   },
   /* rain on the neon city; after midnight in Rainwire, frontier dust blowing through instead */
   drawWeather(R, kind) {

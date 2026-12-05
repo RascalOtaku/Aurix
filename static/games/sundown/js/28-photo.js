@@ -136,7 +136,7 @@ SD.Photo = {
     this.grade(R.g, F.FILTERS[P.filter].id);
     this.frame(G, F.FRAMES[P.frame].id, P.caption);
     if (P.shoot) { P.shoot = false; const ok = this.save(G); P.taken++; P.flash = 1; SD.audio.play('select'); if (U.toast) U.toast(ok ? 'TAKEN. THE PICTURE IS IN YOUR DOWNLOADS' : 'TAKEN, BUT SAVING PICTURES DOES NOT WORK HERE', ok ? 'g' : 'o'); return; }
-    if (P.flash > 0) R.rect(0, 0, SD.W, SD.H, '#fff', P.flash * 0.8);
+    if (P.flash > 0) R.rect(0, 0, SD.W, SD.H, '#fff', P.flash * 0.8 * SD.Opts.flashK());
     // the controls, which never go in the picture
     {
       R.rect(0, 0, SD.W, 14, '#000', 0.55); R.rect(0, SD.H - 14, SD.W, 14, '#000', 0.55);

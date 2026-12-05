@@ -9,7 +9,7 @@ SD.UI = {
   /* ------------------------------------------------------------------ shared */
   openTitle() { this.screen = 'title'; this.sel = 2; }, // rows 0 and 1 pick the map and the posse; Enter on arrival still starts the story
   onStart() { this.shopSel = 0; this.pauseSel = 0; },
-  openPause() { this.prevDown = SD.input.mouse.down; this.pauseSel = 0; },
+  openPause() { this.prevDown = SD.input.mouse.down; this.pauseSel = 0; this.pauseSub = null; },
   openShop(G) { this.prevDown = SD.input.mouse.down; this.shopSel = 0; this.shopMsg = null; this.quip = (G.run.wave * 7 + 3) % this.QUIPS.length; },
   openEnd(G, res) {
     this.prevDown = SD.input.mouse.down; this.endSel = 0;
@@ -110,7 +110,7 @@ SD.UI = {
         right: SD.Bounty.customOpen() ? (SD.Game.custom.mut.length ? SD.Game.custom.mut.length + (SD.Game.custom.mut.length > 1 ? ' RULES' : ' RULE') : 'SET THE RULES') : 'NEEDS ' + SD.Bounty.CUSTOM_NEED + ' STARS', rightColor: SD.Bounty.customOpen() ? 'c' : 'd' },
       (k => ({ label: 'THE LEDGER', act: 'ledger', right: k ? 'WEARING ' + SD.KEEPSAKES[k].tag : SD.Ledger.count() + '/' + SD.FEATS.length + ' FEATS', rightColor: k ? 'c' : 'g' }))(SD.Ledger.worn()),
       { label: 'REPLAYS', act: 'replays', right: (n => n ? n + ' SAVED' : '')(SD.Replay.list().length) },
-      { label: 'CONTROLS', act: 'controls' },
+      { label: 'OPTIONS', act: 'options', right: 'SOUND, SHAKE, CONTROLS' },
       { label: 'CREDITS', act: 'credits' },
     ];
   },
@@ -122,9 +122,10 @@ SD.UI = {
     if (this.screen === 'duels') return SD.Duel.updateLadder(G, inp);
     if (this.screen === 'feud') return SD.Feud.update(G, inp);
     if (this.screen === 'almanac') return SD.Almanac.update(G, inp);
+    if (this.screen === 'options') { const r = SD.Opts.update(inp, true); if (r === 'controls') this.screen = 'controls'; else if (r) this.screen = 'title'; return; }
     if (this.screen !== 'title') {
       const pt = this.pointer(inp);
-      if (inp.back || inp.confirm || pt.click) { this.screen = 'title'; SD.audio.play('select'); }
+      if (inp.back || inp.confirm || pt.click) { this.screen = this.screen === 'controls' ? 'options' : 'title'; SD.audio.play('select'); }   // the controls page is reached from the options
       return;
     }
     const items = this.titleItems();
@@ -140,6 +141,7 @@ SD.UI = {
       SD.audio.unlock();
       const a = items[go].act; SD.audio.play('select');
       if (a === 'controls' || a === 'credits') { this.screen = a; return; }
+      if (a === 'options') { this.screen = 'options'; SD.Opts.open(); return; }
       if (a === 'replays') { this.openReplays(G); return; }
       if (a === 'board') { this.openBoard(); return; }
       if (a === 'ledger') { this.openLedger(); return; }
@@ -170,6 +172,7 @@ SD.UI = {
     if (this.screen === 'duels') return SD.Duel.drawLadder(G);
     if (this.screen === 'feud') return SD.Feud.draw(G);
     if (this.screen === 'almanac') return SD.Almanac.draw(G);
+    if (this.screen === 'options') return SD.Opts.draw({ y: 88, title: true });
     if (this.screen === 'controls') return this.drawControls();
     if (this.screen === 'credits') return this.drawCredits();
     const t = G.t;
@@ -715,26 +718,23 @@ SD.UI = {
 
   /* ------------------------------------------------------------------ pause */
   pauseItems() {
-    const v = SD.audio.vol, pct = x => Math.round(x * 100) + '%';
-    return [{ label: 'RESUME', act: 'resume' }, { label: 'MUSIC', act: 'music', right: '< ' + pct(v.music) + ' >' }, { label: 'SOUND', act: 'sfx', right: '< ' + pct(v.sfx) + ' >' },
+    return [{ label: 'RESUME', act: 'resume' }, { label: 'OPTIONS', act: 'options', right: 'SOUND, SHAKE, FLASHES' },
       { label: 'GHOST OF YOUR BEST', act: 'ghost', right: SD.Ghost.on() ? 'ON' : 'OFF' }, { label: 'PHOTO MODE', act: 'photo', right: 'FRAME THE NIGHT' }].concat(SD.Game.mode === 'trail'
       ? [{ label: 'GIVE UP THE TRAIL', act: 'giveup' }]   // no restarting a leg: the trail is ridden once
       : [{ label: 'RESTART RUN', act: 'restart' }, { label: 'QUIT TO TITLE', act: 'quit' }]);
   },
   updatePause(G, inp) {
+    if (this.pauseSub === 'options') { if (SD.Opts.update(inp)) { this.pauseSub = null; this.pauseSel = this.pauseItems().findIndex(i => i.act === 'options'); } return; }
     const items = this.pauseItems();
     if (inp.pause || inp.back) { G.state = 'play'; SD.audio.play('select'); return; }
     this.pauseSel = this.nav(inp, items.length, this.pauseSel);
     const pt = this.pointer(inp); if (pt.hover >= 0) this.pauseSel = this.hits[pt.hover].i;
-    const it = items[this.pauseSel];
-    const vol = (k, d) => { const v = {}; v[k] = SD.clamp(Math.round((SD.audio.vol[k] + d) * 10) / 10, 0, 1); SD.audio.setVol(v); SD.audio.play('blip'); };
-    if (it.act === 'music' || it.act === 'sfx') { const k = it.act === 'music' ? 'music' : 'sfx'; if (inp.left) vol(k, -0.1); if (inp.right) vol(k, 0.1); }
     let go = -1; if (pt.click) { if (pt.hit >= 0) go = this.hits[pt.hit].i; } else if (inp.confirm) go = this.pauseSel;
     if (go < 0) return;
     const a = items[go].act; SD.audio.play('select');
     if (a === 'resume') G.state = 'play';
     else if (a === 'photo') SD.Photo.open(G);
-    else if (a === 'music' || a === 'sfx') vol(a === 'music' ? 'music' : 'sfx', SD.audio.vol[a === 'music' ? 'music' : 'sfx'] >= 1 ? -1 : 0.1);
+    else if (a === 'options') { this.pauseSub = 'options'; SD.Opts.open(); }
     else if (a === 'ghost') SD.Ghost.set(!SD.Ghost.on());   // off hides it now; on brings it back if this night has one
     else if (a === 'restart') G.start(G.mode);
     else if (a === 'quit') G.toTitle();
@@ -743,6 +743,7 @@ SD.UI = {
   drawPause() {
     const R = SD.R; this.hits = [];
     this.shade(0.6);
+    if (this.pauseSub === 'options') return SD.Opts.draw({ y: 110 });
     R.text('PAUSED', SD.W / 2, 92, { align: 'center', scale: 2, color: 'y' });
     const items = this.pauseItems(), h = items.length * 17 + 11;
     R.panel(SD.W / 2 - 110, 124, 220, h, { corner: '#ffd166' });
@@ -965,7 +966,7 @@ SD.UI = {
   /* ------------------------------------------------------------------ overlay: banners, vignettes, crosshair */
   drawOverlay(G) {
     const R = SD.R, t = G.t;
-    if (G.hurtV > 0) { const a = G.hurtV * 0.5; R.rect(0, 0, SD.W, 14, '#ff1a1a', a); R.rect(0, SD.H - 14, SD.W, 14, '#ff1a1a', a); R.rect(0, 0, 14, SD.H, '#ff1a1a', a); R.rect(SD.W - 14, 0, 14, SD.H, '#ff1a1a', a); }
+    if (G.hurtV > 0) { const a = G.hurtV * 0.5 * (0.4 + 0.6 * SD.Opts.flashK()); R.rect(0, 0, SD.W, 14, '#ff1a1a', a); R.rect(0, SD.H - 14, SD.W, 14, '#ff1a1a', a); R.rect(0, 0, 14, SD.H, '#ff1a1a', a); R.rect(SD.W - 14, 0, 14, SD.H, '#ff1a1a', a); }
     if (G.focusV > 0) { const a = G.focusV * 0.25; R.rect(0, 0, SD.W, 22, '#3ff0ff', a * 0.6); R.rect(0, SD.H - 22, SD.W, 22, '#3ff0ff', a * 0.6); R.rect(0, 0, SD.W, SD.H, '#103040', a * 0.5); }
     const B = G.banner;
     if (B && (G.state === 'play' || G.state === 'pause' || G.state === 'replay')) {
@@ -981,7 +982,7 @@ SD.UI = {
       R.rect(SD.W / 2 - w / 2, 66, w, 15, '#140d09', 0.7 * a); R.rect(SD.W / 2 - w / 2, 66, w, 1, '#3ff0ff', a); R.rect(SD.W / 2 - w / 2, 80, w, 1, '#3ff0ff', a);
       R.text(str, SD.W / 2, 70, { align: 'center', color: 'c', alpha: a });
     }
-    if (G.whiteout > 0) R.rect(0, 0, SD.W, SD.H, '#fff6e0', Math.min(0.85, G.whiteout));
+    if (G.whiteout > 0) R.rect(0, 0, SD.W, SD.H, '#fff6e0', Math.min(0.85, G.whiteout) * SD.Opts.flashK());   // soft flashes keep a hint of it
     if (G.state === 'play' && SD.input.mode === 'kb') {
       const m = SD.input.mouse, x = Math.round(m.x), y = Math.round(m.y), gap = 3 + Math.round(G.run.players[0].fireT > 0 ? 2 : 0);
       for (const [dx, dy, w, h] of [[-gap - 4, 0, 4, 1], [gap + 1, 0, 4, 1], [0, -gap - 4, 1, 4], [0, gap + 1, 1, 4]]) { R.rect(x + dx + 1, y + dy + 1, w, h, '#000', 0.6); R.rect(x + dx, y + dy, w, h, '#fff6d8'); }

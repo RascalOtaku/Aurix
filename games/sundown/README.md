@@ -118,6 +118,11 @@ on any other night the town is new, so only the pace line shows. The ghost never
 it earns no feats, and a night ridden with it plays back exactly. Turn it off under GHOST OF YOUR BEST
 in the pause menu.
 
+**Options.** OPTIONS, on the title and on the pause menu, holds the music and sound levels and three
+things for comfort: SCREEN SHAKE (full, half or off), FLASHES (full, or soft, which dims the white
+flashes and the flicker after midnight) and PAD RUMBLE. They are kept between visits, and none of them
+reach the simulation: a night plays out the same with them on or off.
+
 **The Long Trail.** THE LONG TRAIL on the title is one long night ridden across the first three towns, in
 five legs of two hours each: dusk, nightfall, eleven o'clock, zero hour and the hours before dawn.
 Between legs you make camp, and the route forks three ways, one fork to a town. You can only cross to
@@ -279,11 +284,12 @@ static/games/sundown/
   js/28-photo.js    photo mode: the free camera, the six plates, the four frames and the saved picture
   js/29-shadow.js   your shadow: what it learns of your draw, and the duelist it makes of it
   js/30-chart.js    the map of the night: the trail, the graves and the chapters drawn on one page
+  js/31-options.js  options: music and sound, screen shake, flashes and rumble
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest
   harness.js        loads the real game scripts into Node with a software canvas
-  test.js           86 headless tests
+  test.js           87 headless tests
   verify.js         plays .sdreplay files back and checks each claimed score
   make_demo.js      records the demo nights into js/17-demo.js
   bot.js            balance report from an autoplayer
@@ -310,7 +316,7 @@ The tools need only Node 18 or newer (no npm install):
 
 ```
 cd games/sundown/tools
-node test.js              # 86 tests (ONLY=ledger node test.js runs just the matching ones)
+node test.js              # 87 tests (ONLY=ledger node test.js runs just the matching ones)
 node verify.js night.sdreplay      # replay a saved night with no screen and check its score
 node bot.js 20 story 0.6 rainwire  # balance report: 20 runs at skill 0.6 on a map
 node bot.js 16 story 0.6 sundown 2 # the same with two autoplayers riding as a posse

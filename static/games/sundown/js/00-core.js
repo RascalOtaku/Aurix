@@ -4,7 +4,7 @@
 'use strict';
 var SD = (typeof window !== 'undefined' ? (window.SD = window.SD || {}) : {});
 
-SD.VERSION = '2.6.0';
+SD.VERSION = '2.7.0';
 SD.W = 640;            // logical screen size in world pixels (scaled up with nearest-neighbour)
 SD.H = 360;
 SD.DT = 1 / 60;        // fixed simulation step
