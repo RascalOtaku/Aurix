@@ -119,7 +119,24 @@ class TelegramService:
         except Exception as e:
             return False, str(e)[:300]
 
+    def _mirror(self, text: str, result: "TelegramResult", kind: str = "message", parse_mode: str | None = "HTML") -> None:
+        """Hand a copy to the Gmail mirror (services/telegram/mail_mirror.py). Instant and never raises:
+        the mirror only queues it, and a mail problem can never cost the owner the Telegram message."""
+        try:
+            from services.telegram.mail_mirror import mirror
+            plain = self.strip_html(text) if parse_mode else (text or "")
+            mirror(plain, status="sent" if result.ok else (result.error or "failed"), kind=kind)
+        except Exception as e:
+            logger.debug("Telegram mail mirror unavailable: %s", e)
+
     def send(self, text: str, parse_mode: str = "HTML", reply_markup: dict | None = None) -> TelegramResult:
+        """Send a message, then queue a copy for the owner's mailbox (see _mirror)."""
+        result = self._send(text, parse_mode, reply_markup)
+        if result.error != "disabled":
+            self._mirror(text, result, parse_mode=parse_mode)
+        return result
+
+    def _send(self, text: str, parse_mode: str = "HTML", reply_markup: dict | None = None) -> TelegramResult:
         """Send a message. Long text is split into several messages; if Telegram rejects the markup
         (agent replies routinely contain a stray '<'), the same text is re-sent as plain text instead of
         being lost. Only if that also fails does it fall back to a file."""
@@ -145,6 +162,14 @@ class TelegramService:
     MAX_DOCUMENT_BYTES = 45 * 1024 * 1024        # Bot API limit is 50 MB; stay clear of it
 
     def send_document(self, path: str | Path, caption: str = "") -> TelegramResult:
+        """Upload a file to the owner's chat, then queue a note of it (name + caption, not the file) for the mailbox."""
+        result = self._send_document(path, caption)
+        if result.error != "disabled":
+            note = f"File: {Path(path).name}" + (f"\n{caption}" if caption else "")
+            self._mirror(note, result, kind="document", parse_mode=None)
+        return result
+
+    def _send_document(self, path: str | Path, caption: str = "") -> TelegramResult:
         """Upload a file to the owner's chat (multipart/form-data, stdlib only)."""
         if not self.enabled:
             return TelegramResult(ok=False, error="disabled")

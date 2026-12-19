@@ -53,3 +53,10 @@ def _no_live_job_feed(monkeypatch):
     except Exception:
         return
     monkeypatch.setattr(freelance, "_default_fetch", lambda: b"[]")
+
+
+@pytest.fixture(autouse=True)
+def _no_telegram_mail_mirror(monkeypatch):
+    """TelegramService copies every send to the owner's mailbox; tests must never reach a real SMTP account.
+    tests/test_telegram_mail_mirror.py turns it back on against a fake sender."""
+    monkeypatch.setenv("AURIX_TELEGRAM_MAIL_MIRROR", "0")

@@ -226,6 +226,12 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
                     seed = f"{_folder}|{uid_str}|{msg.get('From','')}|{msg.get('Date','')}|{msg.get('Subject','')}"
                     message_id = f"<synth-{_hl.sha256(seed.encode()).hexdigest()[:16]}@local>"
                     no_msgid += 1
+                # Copies of AURIX's own Telegram messages (services/telegram/mail_mirror.py) are a log
+                # for the owner, not mail to act on: no summary, reply draft, tags or calendar events
+                # (a "back at 5pm" in a Telegram update must not become a calendar entry).
+                if (msg.get("X-Odysseus-Kind") or "").strip().lower() == "telegram-mirror":
+                    already_cached += 1
+                    continue
                 need_sum = auto_sum and message_id not in _sum_existing
                 need_reply = auto_reply and message_id not in _reply_existing
                 need_class = (auto_tag or auto_spam) and message_id not in _tag_existing
