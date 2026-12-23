@@ -2,6 +2,7 @@
 
     mission: <goal>          plan it and show the contract for approval
     do: <anything>           hand over a vague task: understand -> plan -> do -> self-check -> plain report (autonomy.py)
+    hw: <ask>                a Hearthwild job: easy lanes AURIX does (staged for UE-01), the rest routed to the crew (hearthwild.py)
     approve mission <id>     activate the contract and start working
     deny mission <id>
     stop                     STOP is absolute: halts everything immediately
@@ -77,6 +78,7 @@ from src.foundation import watchdog
 from src.foundation import xp
 from src.foundation.runner import MissionRunner
 from src.foundation import autonomy
+from src.foundation import hearthwild
 
 # Spec section 11: not yet. Refused in code even if the owner asks.
 NOT_YET_AUTHORIZATIONS = {
@@ -308,6 +310,13 @@ _PATTERNS = _ECON_PATTERNS + _FIELD_PATTERNS + _OPS_PATTERNS + [
     ("reviewed", re.compile(r"^\s*/?reviewed\s+(v?\d+\.\d+\.\d+)\s*$", re.I)),
     ("integrations", re.compile(r"^\s*/?(?:integrations?|integration\s+plans?)\s*\??\s*$", re.I)),
     ("workers", re.compile(r"^\s*/?(?:router|models|worker\s+registry|who\s+does\s+what)\s*\??\s*$", re.I)),   # "workers" = shards
+    # Hearthwild (src/foundation/hearthwild.py): AURIX's lane on the game's crew
+    ("hw_force", re.compile(r"^\s*/?(?:hw|hearthwild)\s+force\s*[:\-]\s*(\S.{2,})$", re.I | re.S)),
+    ("hw_note", re.compile(r"^\s*/?(?:hw|hearthwild)\s+note\s*[:\-]?\s+(\S.{1,600})$", re.I | re.S)),
+    ("hw_verdict", re.compile(r"^\s*/?(?:hw|hearthwild)\s+(accept(?:ed)?|reject(?:ed)?|changes|redo)\s+(hw-[0-9a-f]{6})\b\s*[:\-]?\s*(.{0,600})$", re.I | re.S)),
+    ("hw_lane", re.compile(r"^\s*/?(?:hw|hearthwild)\s+(allow|deny)\s+([a-z][a-z _-]{2,20}?)\s*$", re.I)),
+    ("hw_status", re.compile(r"^\s*/?(?:hw|hearthwild)\s*\??\s*$", re.I)),
+    ("hw_new", re.compile(r"^\s*/?(?:hw|hearthwild)\s*[:\-]\s*(\S.{2,})$", re.I | re.S)),
     ("new", re.compile(r"^\s*/?mission\s*[:\-]?\s+(\S.{2,})$", re.I | re.S)),
     # autonomy (src/foundation/autonomy.py): hand AURIX a vague task like you would a colleague; it reads it, plans, does, checks, reports
     ("delegate", re.compile(r"^\s*/?(?:do|handle|delegate|take care of)\s*[:\-]\s*(\S.{2,})$", re.I | re.S)),
@@ -382,6 +391,9 @@ def parse(text: str) -> Optional[Tuple[str, str]]:
                 return kind, m.group(1).lower() + (" " + m.group(2).strip() if m.group(2) else "")
             if kind == "project_act":                         # "<action> <id> [text]"; text keeps its case
                 return kind, f"{m.group(1).lower()} {m.group(2).lower()}" + (f" {m.group(3).strip()}" if m.group(3) else "")
+            if kind in ("hw_verdict", "hw_lane"):               # "<verb>\t<id or lane>[\t<why>]"; the why keeps its case
+                g = [(x or "").strip() for x in m.groups()]
+                return kind, "\t".join([g[0].lower(), g[1].lower()] + g[2:]).rstrip("\t")
             if kind == "earned":                             # "<amount> <source> [note]"; note keeps its case
                 return kind, f"{m.group(1)} {m.group(2).lower()}" + (f" {m.group(3).strip()}" if m.group(3) else "")
             arg = (m.group(1) or "").strip() if m.groups() else ""
@@ -583,6 +595,63 @@ class Foundation:
             pass
         return autonomy.render_brief(brief) + "\n\n" + await self._maybe_fast_lane(m)
 
+    async def _hearthwild(self, kind: str, arg: str) -> str:
+        """`hw: <ask>` and friends. AURIX takes only its own lanes; a specialist's ask is handed on, not attempted."""
+        if kind == "hw_status":
+            return hearthwild.render_status()
+        if kind == "hw_note":
+            return hearthwild.add_note(arg)
+        if kind == "hw_lane":
+            verb, _, lane = arg.partition("\t")
+            return hearthwild.allow_lane(lane) if verb == "allow" else hearthwild.deny_lane(lane)
+        if kind == "hw_verdict":
+            verb, job_id, why = (arg.split("\t") + ["", ""])[:3]
+            job = hearthwild.get(job_id)
+            if job is None:
+                return f"No Hearthwild job {html.escape(job_id)}. <code>hw</code> lists them."
+            return hearthwild.record_verdict(job, verb, why, by="owner")
+        try:
+            job = hearthwild.new_job(arg, source="telegram", force=(kind == "hw_force"))
+        except ValueError:
+            return "Tell me the Hearthwild job, e.g. <code>hw: check every prop in the Willow pack has collision and a pivot at the base</code>."
+        return await self._hearthwild_start(job)
+
+    async def _hearthwild_start(self, job) -> str:
+        if job.route != "AURIX":
+            return hearthwild.route_out(job)
+        busy, why = await asyncio.to_thread(hearthwild.pc_busy)
+        if busy:
+            hearthwild.hold(job, why)
+            return hearthwild.render_queued(job, why)
+        try:
+            sandboxed = await asyncio.to_thread(sandbox.available)
+            m = await planner.propose_mission(hearthwild.goal_for(job), llm=self.llm, session_id=self.session_id,
+                                              store=self.store, sandboxed=sandboxed, **(await self._presence()))
+        except ValueError:
+            return "I couldn't turn that Hearthwild ask into a plan. Can you say what you want to end up with?"
+        hearthwild.attach_mission(job, m.id, m.workspace)              # the notes are in the workspace before it can start
+        return (f"🏰 Hearthwild <b>{job.id}</b> [{html.escape(hearthwild.LANE_TITLES.get(job.kind, job.kind))}]: "
+                "I read the Hearthwild notes into its workspace. When it's done, the result goes to staging for UE-01.\n\n"
+                + await self._maybe_fast_lane(m))
+
+    async def _hearthwild_tick(self, now: Optional[float] = None) -> list:
+        """Ship finished jobs, fold in UE-01's reviews, pick up requests from the web card, start a queued job once the PC is free."""
+        if not hearthwild.has_work():                    # nothing to do: no thread hop, so the tick adds no suspension point
+            return []
+        out = list(hearthwild.follow_missions(self.store, now))     # small file reads; shipping happens rarely
+        out += hearthwild.sweep_reviews(now)
+        for ask in hearthwild.drain_web_requests():
+            try:
+                out.append(await self._hearthwild_start(hearthwild.new_job(ask, source="web", now=now)))
+            except ValueError:
+                continue
+        queued = hearthwild.waiting()
+        if queued and not hearthwild.in_flight():
+            busy, why = await asyncio.to_thread(hearthwild.pc_busy, now)
+            if not busy:
+                out.append(await self._hearthwild_start(queued[0]))
+        return out
+
     async def _start_runner(self, mission_id: str) -> None:
         kw = await self._presence()
         if autonomy.enabled() and self.llm is not None:          # rethinking and self-checks need a model to reason with
@@ -629,6 +698,11 @@ class Foundation:
             pass
         try:                                    # the Economic Engine's weekly review and monthly close
             await self._maybe_economy(now or time.time())
+        except Exception:
+            pass
+        try:                                    # Hearthwild: ship, reviews, web requests, queued jobs (never breaks scheduling)
+            for text in await self._hearthwild_tick(now):
+                await self.notify_ui(text)
         except Exception:
             pass
         try:                                    # the GPU PC's Ollama: models gone missing (never pages for it being off)
@@ -757,6 +831,8 @@ class Foundation:
             last = ""
         task = getattr(self, "eval_task", None)
         if last == today or (ln.hour, ln.minute) < (hh, mm) or self.running() or (task is not None and not task.done()):
+            return
+        if hearthwild.pc_busy(now_ts)[0]:                     # Unreal or the game is open on the PC: the evals can wait
             return
         state.parent.mkdir(parents=True, exist_ok=True)
         state.write_text(json.dumps({"date": today}), encoding="utf-8")
@@ -954,6 +1030,9 @@ class Foundation:
 
         if kind in ("delegate", "delegate_auto", "delegate_answer"):
             return await self._delegate(kind, arg)
+
+        if kind.startswith("hw_"):
+            return await self._hearthwild(kind, arg)
 
         if kind == "approve_mission":
             reply = self.store.activate(arg, decided_by="owner")
