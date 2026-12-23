@@ -129,6 +129,7 @@ class TelegramService:
             self._fallback("no_token", text)
             return TelegramResult(ok=False, error="no_token", fell_back_to_file=True)
 
+        text = self.screen_outgoing(text)
         chunks = self.split_message(text)
         for i, chunk in enumerate(chunks, 1):
             if len(chunks) > 1:
@@ -141,6 +142,24 @@ class TelegramService:
                 self._fallback(err, text)
                 return TelegramResult(ok=False, error=err, fell_back_to_file=True)
         return TelegramResult(ok=True)
+
+    @staticmethod
+    def screen_outgoing(text: str) -> str:
+        """Last line of defence for anything AURIX posts to the owner (2026-12-23: a case question asked him, in chat, for his
+        Gmail password or app token). A message that asks for a password, token or sign-in code is replaced with the sign-in
+        hand-off, and the owner's own addresses (OWNER_EMAILS) are masked. AURIX_BLOCK_SECRET_ASKS=0 turns the first off."""
+        try:
+            from src.foundation import hygiene
+            if os.environ.get("AURIX_BLOCK_SECRET_ASKS", "1").strip() != "0" and hygiene.asks_for_secret(text):
+                logger.warning("held back an outgoing Telegram message that asked for a secret")
+                text = ("\U0001F512 I held back a question that asked you for a password or sign-in code. "
+                        + hygiene.SIGN_IN_HANDOFF)
+            owned = hygiene.owner_emails()
+            if owned:
+                text = hygiene.mask_email(text, only=owned)
+        except Exception:
+            pass
+        return text
 
     MAX_DOCUMENT_BYTES = 45 * 1024 * 1024        # Bot API limit is 50 MB; stay clear of it
 

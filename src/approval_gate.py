@@ -36,11 +36,12 @@ import shlex
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Awaitable, Callable, Dict, Optional, Tuple
+from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 import contextvars
 
 from src.foundation import audit as foundation_audit
+from src.foundation import hygiene
 from src.foundation import mission as foundation_mission
 from src.foundation import risk as foundation_risk
 from src.foundation.risk import RiskTier
@@ -73,6 +74,32 @@ class force_gate:
 
 def gate_forced() -> bool:
     return _forced.get()
+
+
+# Set by approval_scope(): the case/mission/task a tool call belongs to. When the owner drops that work
+# (`case drop c-4ef257`, a mission stop), cancel_scope() denies its waiting approvals and refuses any new
+# one from the same scope, so an agent loop still in flight cannot page him for work he already dropped
+# (2026-12-23: approval 1246b6 for the dropped case's ssh arrived right after "Dropped c-4ef257").
+_scope: "contextvars.ContextVar[str]" = contextvars.ContextVar("aurix_approval_scope", default="")
+
+
+class approval_scope:
+    """Context manager: tag every approval requested inside it with `tag` (e.g. "case:c-4ef257")."""
+
+    def __init__(self, tag: str):
+        self.tag = str(tag or "")
+
+    def __enter__(self):
+        self._token = _scope.set(self.tag)
+        return self
+
+    def __exit__(self, *exc):
+        _scope.reset(self._token)
+        return False
+
+
+def current_scope() -> str:
+    return _scope.get()
 
 
 def consume_route() -> Optional[str]:
@@ -213,9 +240,16 @@ class PendingApproval:
     script_path: str = ""
     script_sha: str = ""
     script_text: str = ""
+    scope: str = ""
 
 
 _pending: Dict[str, PendingApproval] = {}
+# scope tag -> when it was dropped. Requests from a dropped scope are refused without paging the owner.
+_dropped_scopes: Dict[str, float] = {}
+DROPPED_SCOPE_TTL_SECONDS = int(os.environ.get("APPROVAL_DROPPED_SCOPE_TTL_SECONDS", "3600"))
+# host -> (when, what the output said). After "No route to host" the agent must not keep proposing ssh to that box.
+_unreachable: Dict[str, Tuple[float, str]] = {}
+UNREACHABLE_TTL_SECONDS = int(os.environ.get("APPROVAL_UNREACHABLE_TTL_SECONDS", "900"))
 
 
 def _script_target(canon: str, content: str, workspace: Optional[str]):
@@ -270,6 +304,8 @@ def reset_state() -> None:
     """Clear pending + anti-spam memory (tests)."""
     global _rate_notice_at, _stop_until
     _pending.clear()
+    _dropped_scopes.clear()
+    _unreachable.clear()
     _recent_denials.clear()
     _request_times.clear()
     _rate_notice_at = 0.0
@@ -318,6 +354,87 @@ def pending_ids() -> list:
     return sorted(_pending)
 
 
+def cancel_scope(tag: str, reason: str = "dropped by the owner") -> List[str]:
+    """Deny every approval waiting in scope `tag` and refuse new ones from it for DROPPED_SCOPE_TTL_SECONDS.
+    Call this from whatever drops the work (case drop, mission stop). Returns the ids that were denied."""
+    tag = str(tag or "")
+    if not tag:
+        return []
+    _dropped_scopes[tag] = time.time()
+    ids = [i for i, p in list(_pending.items()) if p.scope == tag and not p.future.done()]
+    for i in ids:
+        _settle(_pending[i], False)
+    if ids:
+        _audit("scope_cancelled", scope=tag, ids=ids, reason=reason[:200])
+    return ids
+
+
+def scope_dropped(tag: str) -> bool:
+    tag = str(tag or "")
+    t = _dropped_scopes.get(tag) if tag else None
+    if t is None:
+        return False
+    if time.time() - t >= DROPPED_SCOPE_TTL_SECONDS:
+        _dropped_scopes.pop(tag, None)
+        return False
+    return True
+
+
+def note_result(tool: str, content: str, result: Optional[dict]) -> None:
+    """Called by the executor after every bash call: remember hosts that did not answer, forget ones that did.
+    Never raises."""
+    try:
+        if canonical_tool(tool or "") != "bash" or not isinstance(result, dict):
+            return
+        hosts = hygiene.probed_hosts(content or "")
+        if not hosts:
+            return
+        out = " ".join(str(result.get(k) or "") for k in ("output", "stdout", "stderr", "error"))
+        phrase = hygiene.unreachable(out)
+        if phrase and (result.get("exit_code") or 0) != 0:
+            for h in hosts:
+                _unreachable[h] = (time.time(), phrase)
+            _audit("host_unreachable", hosts=hosts, said=phrase)
+        elif (result.get("exit_code") or 0) == 0 and (hygiene.reached(out) or hygiene.remote_hosts(content or "")):
+            for h in hosts:
+                _unreachable.pop(h, None)
+    except Exception as e:                      # bookkeeping must never break a tool call
+        logger.warning("note_result failed: %r", e)
+
+
+def unreachable_host(command: str) -> Optional[Tuple[str, int, str]]:
+    """(host, seconds ago, what it said) if `command` connects to a host that recently did not answer."""
+    now = time.time()
+    for h in hygiene.remote_hosts(command or ""):
+        hit = _unreachable.get(h)
+        if hit and now - hit[0] < UNREACHABLE_TTL_SECONDS:
+            return h, int(now - hit[0]), hit[1]
+        if hit:
+            _unreachable.pop(h, None)
+    return None
+
+
+def _hygiene_denial(canon: str, content: str) -> Optional[Tuple[str, str]]:
+    """(audit reason, message for the agent) for a call that is wrong before anyone needs to judge its risk."""
+    if canon not in ("bash", "python"):
+        return None
+    ph = hygiene.placeholder_in(content)
+    if ph:
+        return ("placeholder", f"Denied: the command contains a made-up placeholder ({ph!r}), not a real value. Find the real "
+                "value with your own read-only tools first (for ssh: `ls ~/.ssh` shows which keys exist, and ssh uses the "
+                "default keys on its own, so leave -i out unless a real key file is known). If you cannot find it, tell the "
+                "owner plainly what is missing. Never run a command with a placeholder in it.")
+    if canon == "bash":
+        hit = unreachable_host(content)
+        if hit:
+            host, ago, said = hit
+            return ("host_unreachable", f"Denied: {host} did not answer {ago}s ago ({said!r}), so ssh/scp/rsync to it will "
+                    "fail too. Stop here: do not propose more remote commands to it. Tell the owner it is unreachable and "
+                    "what to check (is it powered on, on the same network or Tailscale, is the IP right). A fresh "
+                    "`ping -c 4` that answers will clear this.")
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Requesting approval (agent side)
 # ---------------------------------------------------------------------------
@@ -340,7 +457,7 @@ def _format_request(p: PendingApproval, timeout: int) -> str:
 
 
 async def _request(tool: str, content: str, session_id, owner, risk_note: str = "",
-                   script: Optional[tuple] = None) -> Optional[str]:
+                   script: Optional[tuple] = None, scope: str = "") -> Optional[str]:
     """Return None if approved, else a denial reason. `script` = (path, sha256, text)."""
     timeout = APPROVAL_TIMEOUT_SECONDS
     preview = (content or "").strip()
@@ -384,6 +501,16 @@ async def _request(tool: str, content: str, session_id, owner, risk_note: str = 
         return (f"Denied: too many approval requests this hour ({MAX_REQUESTS_PER_HOUR})."
                 + _NO_RETRY)
 
+    # One step at a time per session: a later step may depend on the one still waiting (2026-12-23: the owner said "ping
+    # first, no ssh if ping fails"; ssh [b9d841] was queued while ping [a9b1e8] had not even run yet).
+    # Keyed by (session, scope), so two independent cases can still each have one step waiting.
+    earlier = next((q for q in _pending.values()
+                    if q.session_id == session_id and q.scope == scope and not q.future.done()), None)
+    if earlier is not None:
+        _audit("denied", tool=tool, reason="earlier_step_pending", id=earlier.id, session=session_id)
+        return (f"Denied: an earlier step [{earlier.id}] is still waiting on the owner. Wait for it to be approved "
+                "and run, read its result, and only then decide the next step: it may change or cancel this one.")
+
     if len(_pending) >= MAX_PENDING:
         _audit("denied", tool=tool, reason="too_many_pending", session=session_id)
         return "Denied: too many approval requests are already waiting on the owner." + _NO_RETRY
@@ -396,7 +523,7 @@ async def _request(tool: str, content: str, session_id, owner, risk_note: str = 
     p = PendingApproval(approval_id, tool, preview, session_id, owner, now,
                         loop.create_future(), key, risk_note,
                         script[0] if script else "", script[1] if script else "",
-                        script[2] if script else "")
+                        script[2] if script else "", scope)
     _pending[approval_id] = p
     _request_times.append(now)
     _audit("requested", id=approval_id, tool=tool, preview=preview, session=session_id, owner=owner,
@@ -477,6 +604,16 @@ async def enforce(tool: str, content: str, session_id: Optional[str] = None,
             _audit("denied", tool=canon, reason="owner_stop", preview=preview, session=session_id)
             return "Denied: the owner issued STOP. Nothing further will run." + _NO_RETRY
 
+        scope = current_scope()
+        if scope_dropped(scope):
+            _audit("denied", tool=canon, reason="scope_dropped", scope=scope, preview=preview, session=session_id)
+            return f"Denied: the owner dropped this work ({scope}). Do nothing more for it." + _NO_RETRY
+
+        bad = _hygiene_denial(canon, content)
+        if bad:
+            _audit("denied", tool=canon, reason=bad[0], preview=preview, session=session_id)
+            return bad[1]
+
         store = foundation_mission.MissionStore()
         active = store.active()
         if active and active.session_id not in (None, "", session_id):
@@ -523,7 +660,8 @@ async def enforce(tool: str, content: str, session_id: Optional[str] = None,
         # Everything else (HIGH always; MEDIUM with no covering mission): ask the owner.
         _shadow_opa(assessment.tier.name, False, "ask", canon)
         script = _script_target(canon, content, active.workspace if active else None)
-        result = await _request(canon, content, session_id, owner, risk_note=note, script=script)
+        scope = scope or (f"mission:{active.id}" if active else "")
+        result = await _request(canon, content, session_id, owner, risk_note=note, script=script, scope=scope)
         if result is None:
             _route.set(sandbox_route)           # approved: still runs where the mission says
         return result

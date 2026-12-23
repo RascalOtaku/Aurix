@@ -184,6 +184,42 @@ _IP_READ = {"addr", "address", "a", "route", "r", "link", "l", "neigh", "n"}
 _JOURNAL_BAD = ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish", "--setup-keys", "--update-catalog", "--smart-relinquish")
 
 
+# Read-only network checks (owner, 2026-12-23: AURIX rated `ping -c 4 10.0.0.75` HIGH 1.00 as "unknown command" and paged him).
+# They send a few probe packets and change nothing. Bounded forms only: ping needs a count or deadline (an unbounded ping never
+# returns) and no flood/preload/huge packets; nslookup/dig/host only look names up (no zone transfers, no interactive mode).
+_NET_PROBE = {"ping", "ping6", "traceroute", "traceroute6", "tracepath", "tracepath6", "nslookup", "dig", "host", "mtr"}
+_PING_BAD = {"-f", "-l", "-a", "-A", "-b"}               # flood, preload, audible, adaptive, broadcast
+_DIG_BAD = ("axfr", "ixfr")
+
+
+def _assess_probe(verb: str, args: List[str]) -> RiskAssessment:
+    pos = [a for a in args if not a.startswith("-")]
+    flags = [a for a in args if a.startswith("-")]
+    if verb in ("ping", "ping6"):
+        if any(f in _PING_BAD or f.startswith(("-f", "-l")) for f in flags):
+            return high(f"{verb} flood/preload/broadcast form")
+        count = None
+        for i, a in enumerate(args):
+            if a in ("-c", "-w") and i + 1 < len(args):
+                count = args[i + 1]
+            elif a.startswith(("-c", "-w")) and a[2:].isdigit():
+                count = a[2:]
+        if count is None or not count.isdigit() or not 0 < int(count) <= 50:
+            return medium(f"{verb} without a small -c count or -w deadline")
+        if len(pos) > 2:
+            return medium(f"{verb} with unexpected arguments")
+        return low(f"{verb} -c {count} (read-only network check)")
+    if verb in ("dig", "host", "nslookup"):
+        if any(p.lower() in _DIG_BAD for p in pos) or (verb == "nslookup" and not pos):
+            return medium(f"{verb} zone transfer or interactive mode")
+        return low(f"{verb} (read-only DNS lookup)")
+    if verb == "mtr":
+        if not any(f in ("-r", "--report", "-w", "--report-wide") for f in flags):
+            return medium("mtr without --report runs until stopped")
+        return low("mtr --report (read-only network check)")
+    return low(f"{verb} (read-only network check)")
+
+
 def _readonly_privileged(verb: str, args: List[str]) -> Optional[str]:
     """A reason string if `verb args` is one of the known read-only forms of an otherwise-privileged command, else None."""
     pos = [a for a in args if not a.startswith("-")]
@@ -250,6 +286,8 @@ def _assess_segment(words: List[str], workspace: Optional[str]) -> RiskAssessmen
                                                                 "journalctl") else None
     if safe_reason:
         found.append(low(safe_reason))
+    elif verb in _NET_PROBE:
+        found.append(_assess_probe(verb, args))
     elif verb in _ALWAYS_HIGH:
         found.append(high(f"'{verb}' is privileged, remote, or runs arbitrary code"))
     elif verb in ("python", "python3", "py"):
