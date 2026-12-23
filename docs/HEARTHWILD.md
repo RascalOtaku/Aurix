@@ -53,17 +53,27 @@ specialist's subject with at most one turned down, `hw` suggests opening that la
 The game's own notes (art style, characters, file layout) are private and are not in this repo: drop them into the same folder.
 `hw note <text>` adds your own line, dated, to `owner_notes.md`.
 
-## Setup on the Tower (one time)
+## Setup (one time, after merging)
 
-1. **Staging share.** Mount the PC's deliveries share on the Tower and into the AURIX container (a volume in your compose
-   file), e.g. the PC's `E:\Aurix\deliveries\aurix` at `/mnt/pc-deliveries/aurix`, then set
-   `AURIX_HEARTHWILD_STAGING=/mnt/pc-deliveries/aurix`. Without it, jobs stage to `data/hearthwild/staging` on the Tower,
-   where UE-01 can't see them.
-2. **PC beacon.** On the PC, run `scripts/windows/hearthwild-busy-beacon.ps1 -Out <the share>\_pc_status.json` at log-on
-   (Task Scheduler). It writes only the names of Unreal/Hearthwild processes and the GPU load every 30 s. Without it the guard
-   falls back to GamePilot's foreground window when GamePilot runs in the same process, and otherwise treats the PC as free.
-3. **Private notes.** Copy the game notes into `data/hearthwild/kb/`.
-4. **Restart AURIX** after pulling, so the listener loads the new lane.
+Staging lives in `hearthwild/` inside the brain's `gaming/` folder, which Syncthing already shares between the Tower and the
+PC, so no new mount or compose change is needed. AURIX sees it at `/aurix/gaming/hearthwild`.
+
+**Tower** (update the checkout the usual way first, so the code is there):
+
+    curl -fsSL https://raw.githubusercontent.com/rascalotaku/aurix/main/scripts/hearthwild_tower_setup.sh | bash -s -- --deploy --kb-b64 '<notes blob>'
+
+`scripts/hearthwild_tower_setup.sh` finds the checkout, unpacks the private notes into `data/hearthwild/kb/` (your edited files are
+kept), makes the staging folder and, with `--deploy`, runs `scripts/aurix_deploy.sh` (which rolls itself back if the build isn't
+healthy). It changes no code, `.env` or `docker-compose.yml`. It stops with NO-GO if the checkout doesn't have this lane yet.
+
+**PC** (PowerShell):
+
+    iwr -UseBasicParsing https://raw.githubusercontent.com/rascalotaku/aurix/main/scripts/windows/hearthwild-pc-setup.ps1 -OutFile $env:TEMP\hw-setup.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\hw-setup.ps1
+
+`scripts/windows/hearthwild-pc-setup.ps1` finds the synced `gaming\` folder from Syncthing's config (or `-GamingDir`), makes
+`gaming\hearthwild\`, links it into `E:\Aurix\deliveries\aurix` so UE-01 finds it with the crew's other deliveries, and installs
+the busy beacon as a log-on task. Without the beacon the guard falls back to GamePilot's foreground window when GamePilot runs in
+the same process, and otherwise treats the PC as free.
 
 Code: `src/foundation/hearthwild.py`, the `hearthwild` pack in `src/foundation/capabilities.py`, `hw` commands in
 `src/foundation/commands.py`. Tests: `tests/test_foundation_hearthwild.py`.
@@ -73,4 +83,5 @@ Code: `src/foundation/hearthwild.py`, the `hearthwild` pack in `src/foundation/c
 - The guard holds jobs **before** they start. A job already running when Unreal opens keeps running; `stop` ends it.
 - Only Hearthwild jobs and the nightly evals wait for the PC. Other AURIX work still uses the GPU PC's model as before.
 - AURIX can't read the crew's coordination log; the hand-off cards and staging folder are how its work reaches the crew.
+- Each job's contract still waits for your approve tap: the fast lane doesn't cover Hearthwild work.
 - Triage is keyword rules. A misrouted ask can be redone with `hw force:` or handed on by hand.

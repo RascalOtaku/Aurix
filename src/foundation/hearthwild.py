@@ -26,7 +26,7 @@ in your own words) + data/hearthwild/lessons.jsonl (one line per verdict). Text 
 flattened to one line and labelled as the reviewer's note: it is data for the next job, never an instruction.
 
 Settings (all optional; see docs/HEARTHWILD.md):
-    AURIX_HEARTHWILD_STAGING        where finished jobs are shipped (a mount of the PC's deliveries share). Default data/hearthwild/staging
+    AURIX_HEARTHWILD_STAGING        where finished jobs are shipped. Default <the synced gaming/ folder>/hearthwild, else data/hearthwild/staging
     AURIX_HEARTHWILD_BEACON         the PC's status file (scripts/windows/hearthwild-busy-beacon.ps1). Default <staging>/_pc_status.json
     AURIX_HEARTHWILD_PROJECT_PATHS  ';'-separated paths that are the Unreal project (never written)
     AURIX_HEARTHWILD_GIFT_PATHS     ';'-separated paths of the gift build and its shortcut (frozen until the freeze date)
@@ -209,8 +209,15 @@ def seed_dir() -> Path:
 
 
 def staging_root() -> Path:
+    """AURIX_HEARTHWILD_STAGING, else hearthwild/ inside the game doctor's folder that Syncthing already shares with the PC
+    (AURIX_GAMING_DIR or /aurix/gaming) when it exists, else data/hearthwild/staging (Tower only: the PC can't see it)."""
     raw = os.environ.get("AURIX_HEARTHWILD_STAGING", "").strip()
-    return Path(raw) if raw else home() / "staging"
+    if raw:
+        return Path(raw)
+    gaming = Path(os.environ.get("AURIX_GAMING_DIR") or (Path(os.environ.get("AURIX_BRAIN", "/aurix")) / "gaming"))
+    if gaming.is_dir():
+        return gaming / "hearthwild"
+    return home() / "staging"
 
 
 def beacon_path() -> Path:
@@ -290,6 +297,12 @@ def staging_ok() -> Tuple[bool, str]:
         check_target(root)
     except GuardError as ex:
         return False, str(ex)
+    if not root.exists():
+        try:
+            if root.parent.is_dir():
+                root.mkdir(exist_ok=True)
+        except OSError:
+            pass
     if not root.exists():
         return False, f"the staging folder {root} does not exist yet"
     return True, str(root)

@@ -78,6 +78,15 @@ class GuardTests(_Base):
         with self.assertRaises(hw.GuardError):
             hw.check_target(self.root / "elsewhere.txt")
 
+    def test_default_staging_is_the_synced_gaming_folder(self):
+        gaming = self.root / "brain" / "gaming"
+        gaming.mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"AURIX_HEARTHWILD_STAGING": "", "AURIX_GAMING_DIR": str(gaming)}):
+            self.assertEqual(hw.staging_root(), gaming / "hearthwild")
+            self.assertTrue(hw.staging_ok()[0])                                # made on first look
+        with mock.patch.dict(os.environ, {"AURIX_HEARTHWILD_STAGING": "", "AURIX_GAMING_DIR": str(self.root / "nope")}):
+            self.assertEqual(hw.staging_root(), self.root / "data" / "hearthwild" / "staging")
+
     def test_never_inside_an_unreal_project(self):
         proj = self.staging / "proj"
         proj.mkdir()
