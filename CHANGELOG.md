@@ -7,6 +7,10 @@ in `pyproject.toml` and `package.json`.
 ## [Unreleased]
 
 ### Added
+- **Telegram → Gmail copy** (`services/telegram/mail_mirror.py`): every message AURIX sends on Telegram is also emailed
+  to the owner's own mail account with an `[AURIX] ...` subject (bursts batched, at most one email per 2 minutes, stamped
+  `X-Odysseus-Kind: telegram-mirror` so AURIX's own inbox scanners skip it). Never delays or blocks the Telegram send.
+  Off switch: `AURIX_TELEGRAM_MAIL_MIRROR=0`.
 - **Housekeeping lane** (`src/foundation/ops.py` + host-side `scripts/aurix_ops_agent.py`, run by the upgrade agent's existing
   cron): AURIX updates itself (`update aurix`: sync with GitHub, rebuild, health-check with automatic rollback, then an
   `econ check` on the new build), prunes GitHub branches (`repo cleanup`: a read-only scan, then a card naming exactly the
