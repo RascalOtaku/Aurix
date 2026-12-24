@@ -18,6 +18,7 @@ import re
 from typing import Awaitable, Callable, Dict, List, Optional
 
 from src.foundation import capabilities as cap
+from src.foundation import hygiene
 from src.foundation import mission as ms
 from src.foundation.risk import RiskTier
 
@@ -36,7 +37,15 @@ PLANNER_SYSTEM = (
     "concrete, verifiable steps. Reply with ONLY one JSON object, no prose:\n"
     '{"steps":[{"title":"...","description":"...","capabilities":["..."],"success_check":"..."}],'
     '"success_criteria":["..."],"unknowns":["anything you need that is not in the capability list"]}\n'
-    "Use at most 10 steps. Prefer capability names from the list you are given."
+    "Use at most 10 steps. Prefer capability names from the list you are given.\n"
+    "Rules for steps:\n"
+    "- Never plan a step that asks the owner for a password, app token, API key, PIN or sign-in code. If a site needs "
+    "signing in, use a browser profile that is already signed in, or hand the sign-in to the owner on the screen panel.\n"
+    "- Look things up with your own tools before asking the owner: file paths, ssh keys (ls ~/.ssh), IP addresses, logs, "
+    "and the details of your own missions and cases are yours to find. Ask the owner only what only they can answer.\n"
+    "- Never put placeholders such as /path/to/key or <your-host> in a command. Find the real value or say it is missing.\n"
+    "- Check that a remote host answers (ping -c 4) before planning ssh to it, and stop if it does not.\n"
+    "- A step that depends on an earlier step's result waits for that result."
 )
 
 
@@ -119,6 +128,32 @@ def _planner_prompt(goal: str, packs: List[cap.DomainPack]) -> str:
 _MODEL_MAY_ADD_KINDS = {"builtin", "python_pkg", "binary"}
 _EMPTY_ANSWER = {"", "none", "n/a", "na", "null", "nil", "nothing", "no", "no unknowns", "-", "unknown", "tbd", "?"}
 _STOP = {"the", "a", "an", "and", "or", "to", "of", "for", "with", "in", "on", "it", "is", "that", "this", "then", "up"}
+
+
+_ASK_OWNER_RE = re.compile(r"^\s*(?:ask(?: the)? owner|ask rascal|ask the user|clarify with the owner|confirm with the owner)\b[:\s-]*",
+                           re.IGNORECASE)
+
+
+def screen_step(step: Dict) -> Dict:
+    """Code, not the model, decides what may be asked of the owner (2026-12-23: a plan's first step was "ASK OWNER: What is
+    the password (or app-specific token) for <his Gmail>?").
+    * a step that asks for a secret becomes the sign-in hand-off: AURIX never collects passwords, tokens or codes in chat;
+    * an "ask the owner" step about something AURIX can look up becomes a look-up step that asks only if that comes up empty."""
+    text = f"{step.get('title', '')} {step.get('description', '')}"
+    out = dict(step)
+    if hygiene.asks_for_secret(text) or (_ASK_OWNER_RE.match(step.get("title", "")) and re.search(
+            r"\b(password|passcode|token|api key|2fa|otp|sign-?in code|verification code)\b", text, re.IGNORECASE)):
+        out.update(title="Hand the sign-in to the owner",
+                   description=hygiene.SIGN_IN_HANDOFF + " Do not ask for, store or type a password, token or code.",
+                   capabilities=[], success_check="the owner says they are signed in, or an already signed-in profile is used")
+        return out
+    if _ASK_OWNER_RE.match(step.get("title", "")) and hygiene.self_lookup_question(text):
+        question = _ASK_OWNER_RE.sub("", step.get("title", "")).strip() or step.get("description", "")
+        out.update(title=_clip("Look up: " + question, 120),
+                   description=_clip("Find this with your own read-only tools first (files, ~/.ssh, ssh config, logs, "
+                                     "mission/case records). Ask the owner only if that comes up empty, and say what you "
+                                     "already checked. " + step.get("description", ""), 600))
+    return out
 
 
 def screen_model_capabilities(names: List[str], **presence_kw) -> List[str]:
@@ -213,6 +248,7 @@ async def draft_mission(goal: str, llm: Optional[LLM] = None, session_id: Option
     for s in llm_plan["steps"][:extra_budget]:
         if restates(s["title"], [x.title for x in steps]):
             continue
+        s = screen_step(s)
         add(s["title"], s["description"], s["capabilities"], s["success_check"])
     if not steps:
         add("Clarify the goal with the owner",

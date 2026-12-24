@@ -234,6 +234,12 @@ class MissionStore:
         m.status, m.note = status, note
         self.save(m)
         audit.append(f"mission_{status.value}", mission=m.id, note=note[:300])
+        # A mission that has ended must not keep paging the owner: deny its waiting approvals and refuse new ones.
+        try:
+            from src import approval_gate as _ag          # lazy: approval_gate imports this module
+            _ag.cancel_scope(f"mission:{m.id}", f"mission {status.value}")
+        except Exception:
+            pass
 
     def stop_active(self, reason: str = "owner STOP") -> Optional[MissionContract]:
         m = self.active()
@@ -318,6 +324,8 @@ def render_proposal(m: MissionContract, limit: int = 3600) -> str:
     e = html.escape
     footer = f"\nReply <code>approve mission {m.id}</code> or <code>deny mission {m.id}</code>."
     objective = m.objective if len(m.objective) <= 600 else m.objective[:600] + "..."
+    from src.foundation.hygiene import mask_email
+    objective = mask_email(objective)            # a plan card is no place for full email addresses
     lines = [f"\U0001F4CB <b>Mission proposal</b> [{m.id}]", f"<b>Objective:</b> {e(objective)}", ""]
     if m.steps:
         lines.append("<b>Plan</b>")

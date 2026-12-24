@@ -490,6 +490,27 @@ async def execute_tool_block(
 ) -> Tuple[str, Dict]:
     """Execute a single tool block. Returns (description, result_dict).
 
+    After the call, the approval gate sees the result (approval_gate.note_result) so it can remember a
+    host that did not answer and refuse more ssh to it instead of paging the owner again.
+    """
+    desc, result = await _execute_tool_block(block, session_id, disabled_tools, owner, progress_cb)
+    try:
+        from src.approval_gate import note_result as _note_result
+        _note_result(getattr(block, "tool_type", "") or "", getattr(block, "content", "") or "", result)
+    except Exception:
+        pass
+    return desc, result
+
+
+async def _execute_tool_block(
+    block: Any,
+    session_id: Optional[str] = None,
+    disabled_tools: Optional[set] = None,
+    owner: Optional[str] = None,
+    progress_cb: Optional[Callable[[Dict], Awaitable[None]]] = None,
+) -> Tuple[str, Dict]:
+    """Execute a single tool block. Returns (description, result_dict).
+
     `progress_cb` is forwarded to long-running subprocess tools
     (bash, python) so the agent loop can emit `tool_progress` SSE
     events while the command is in flight. Ignored by other tools.

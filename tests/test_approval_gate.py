@@ -17,6 +17,12 @@ from src.foundation import audit  # noqa: E402
 TG_SESSION = "tg-session-id"
 
 
+def _scoped(tag, coro):
+    """Start `coro` as a task inside approval scope `tag` (the task copies the context at creation)."""
+    with ag.approval_scope(tag):
+        return asyncio.create_task(coro)
+
+
 class _Base(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -215,22 +221,23 @@ class FlowTests(_Base):
         self.assertEqual(self.sent, [])
 
     async def test_pending_cap(self):
-        tasks = [asyncio.create_task(ag.enforce("bash", f"rm -rf /tmp/p{i}", TG_SESSION))
+        tasks = [_scoped(f"case:p{i}", ag.enforce("bash", f"rm -rf /tmp/p{i}", TG_SESSION))
                  for i in range(ag.MAX_PENDING)]
         for _ in range(200):
             if len(ag.pending_ids()) == ag.MAX_PENDING:
                 break
             await asyncio.sleep(0)
         self.assertEqual(len(ag.pending_ids()), ag.MAX_PENDING)
-        overflow = await ag.enforce("bash", "rm -rf /tmp/overflow", TG_SESSION)
+        with ag.approval_scope("case:overflow"):
+            overflow = await ag.enforce("bash", "rm -rf /tmp/overflow", TG_SESSION)
         self.assertIn("too many", overflow)
         ag.handle_command("deny", "all")
         results = await asyncio.gather(*tasks)
         self.assertTrue(all("Denied" in r for r in results))
 
     async def test_deny_all(self):
-        t1 = asyncio.create_task(ag.enforce("bash", "a", TG_SESSION))
-        t2 = asyncio.create_task(ag.enforce("python", "print(1)", TG_SESSION))
+        t1 = _scoped("case:a", ag.enforce("bash", "a", TG_SESSION))
+        t2 = _scoped("case:b", ag.enforce("python", "print(1)", TG_SESSION))
         for _ in range(200):
             if len(ag.pending_ids()) == 2:
                 break
@@ -247,8 +254,8 @@ class FlowTests(_Base):
         self.assertIn("No pending", ag.handle_command("approve", approval_id))
 
     async def test_approval_is_bound_to_one_request(self):
-        t1 = asyncio.create_task(ag.enforce("bash", "first", TG_SESSION))
-        t2 = asyncio.create_task(ag.enforce("bash", "second", TG_SESSION))
+        t1 = _scoped("case:first", ag.enforce("bash", "first", TG_SESSION))
+        t2 = _scoped("case:second", ag.enforce("bash", "second", TG_SESSION))
         for _ in range(200):
             if len(ag.pending_ids()) == 2:
                 break
