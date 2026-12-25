@@ -1,6 +1,6 @@
 {
   "about": "AURIX's honest catalog of ways to make or save money. Every dollar figure is a rough ESTIMATE from general knowledge (not verified, not a promise): check current rates before acting. 'confidence' is how proven the idea is for a solo person with these skills (0.1 = long shot, 0.8 = well established). 'gate' is what only the owner can do or must approve. Nothing here moves real money or creates an account on its own.",
-  "updated": "2026-09-20",
+  "updated": "2026-12-15",
   "items": [
     {
       "id": "hysa_tbills",
@@ -289,6 +289,42 @@
       "confidence": 0.2,
       "legal_risk": "medium",
       "first_step": "Send `land` and read the 14338 Botetourt test dossier to see how the engine reasons."
+    },
+    {
+      "id": "itch_asset_packs",
+      "name": "Sell the Blender asset packs on itch.io",
+      "category": "products",
+      "summary": "Three finished, owner-approved packs: Frontier 1864 ($4 minimum), Saloon Interior ($3) and Rainwire 2089 ($4, higher-poly). Small game-asset packs on itch usually sell a few copies a month at best once they are listed and shown around.",
+      "aurix_does": "Keeps the pack files, store copy and screenshots ready, and tracks sales and views read-only with the itch ledger (week-over-week earnings against the $1 to $5 a week target).",
+      "you_do": "Open the itch.io account, set up payouts, upload each pack and press Publish. Paste your own API key into the ledger's key file.",
+      "gate": "your itch.io account, payouts and publishing",
+      "capital": 0,
+      "est_low": 0,
+      "est_high": 20,
+      "hours_per_week": 0.5,
+      "months_to_first_dollar": 1,
+      "automation": 0.4,
+      "confidence": 0.35,
+      "legal_risk": "low",
+      "first_step": "Open the itch.io account and publish Frontier 1864 first."
+    },
+    {
+      "id": "sundown_itch_game",
+      "name": "Sell Zero Hour: Sundown on itch.io (new store title)",
+      "category": "products",
+      "summary": "The browser twin-stick shooter is built (v2.8 HTML5 zip, 88 headless tests pass). It needs a store title that does not clash: Zero Hour and SUNDOWN are already games on Steam, and so is Siege at Sundown.",
+      "aurix_does": "Builds the itch HTML5 zip, runs the headless tests and bot playthroughs, and drafts store copy.",
+      "you_do": "Pick the store title, play one full run in a browser, set a price (or pay-what-you-want) and publish.",
+      "gate": "your title pick, a hand playtest, and publishing on your itch.io account",
+      "capital": 0,
+      "est_low": 0,
+      "est_high": 40,
+      "hours_per_week": 1,
+      "months_to_first_dollar": 1,
+      "automation": 0.4,
+      "confidence": 0.2,
+      "legal_risk": "low",
+      "first_step": "Pick the store title, then play one run of the itch build."
     }
   ]
 }
