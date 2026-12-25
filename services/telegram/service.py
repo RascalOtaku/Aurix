@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.request
 import urllib.error
 
@@ -58,9 +59,10 @@ class TelegramService:
     def _fallback(self, reason: str, text: str) -> None:
         try:
             self.fallback_dir.mkdir(parents=True, exist_ok=True)
-            ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-            path = self.fallback_dir / f"{ts}.txt"
-            path.write_text(f"[{reason}]\n{text}", encoding="utf-8")
+            ts = datetime.now().strftime("%Y%m%d-%H%M%S-%f")              # microseconds + a tag: two failures in one second
+            path = self.fallback_dir / f"{ts}-{os.urandom(2).hex()}.txt"   # used to overwrite each other, losing a message
+            one_line = " ".join(str(reason).split())[:200]
+            path.write_text(f"[{one_line}]\n{text}", encoding="utf-8")
             logger.warning("Telegram send failed (%s); wrote fallback to %s", reason, path)
         except Exception as e:
             logger.error("Telegram fallback write also failed: %s", e)
@@ -96,8 +98,21 @@ class TelegramService:
         """Plain-text version: removes only Telegram's own tags, so a literal 'a < b' survives."""
         return html.unescape(cls._TG_TAG.sub("", text or ""))
 
+    RETRIES = 2              # after a 429 ("slow down") or a transient network/server error
+    MAX_RETRY_WAIT = 30      # seconds; Telegram's retry_after is honoured up to this
+    _sleep = staticmethod(time.sleep)
+
     def _post_message(self, text: str, parse_mode: str | None, reply_markup: dict | None = None) -> tuple:
-        """One sendMessage call -> (ok, error). Never raises."""
+        """sendMessage with retries: a 429 waits as long as Telegram asks (capped), a network blip or 5xx waits 2 s. -> (ok, error)."""
+        for attempt in range(self.RETRIES + 1):
+            ok, err, wait = self._post_once(text, parse_mode, reply_markup)
+            if ok or wait is None or attempt == self.RETRIES:
+                return ok, err
+            self._sleep(min(wait, self.MAX_RETRY_WAIT))
+        return False, "unreachable"
+
+    def _post_once(self, text: str, parse_mode: str | None, reply_markup: dict | None = None) -> tuple:
+        """One sendMessage call -> (ok, error, seconds to wait before a retry or None if retrying will not help). Never raises."""
         body = {"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True}
         if parse_mode:
             body["parse_mode"] = parse_mode
@@ -109,17 +124,22 @@ class TelegramService:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 resp = json.loads(r.read())
-            return (True, "") if resp.get("ok") else (False, str(resp)[:300])
+            return (True, "", None) if resp.get("ok") else (False, str(resp)[:300], None)
         except urllib.error.HTTPError as e:
             try:
-                detail = json.loads(e.read()).get("description", "")
+                payload = json.loads(e.read())
             except Exception:
-                detail = ""
-            return False, f"HTTP {e.code}: {detail}"[:300]
+                payload = {}
+            detail = str(payload.get("description", ""))
+            if e.code == 429:
+                return False, f"HTTP 429: {detail}"[:300], float((payload.get("parameters") or {}).get("retry_after") or 5)
+            return False, f"HTTP {e.code}: {detail}"[:300], (2.0 if e.code >= 500 else None)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            return False, str(e)[:300], 2.0
         except Exception as e:
-            return False, str(e)[:300]
+            return False, str(e)[:300], None
 
-    def send(self, text: str, parse_mode: str = "HTML", reply_markup: dict | None = None) -> TelegramResult:
+    def send(self, text: str, parse_mode: str = "HTML", reply_markup: dict | None = None, fallback: bool = True) -> TelegramResult:
         """Send a message. Long text is split into several messages; if Telegram rejects the markup
         (agent replies routinely contain a stray '<'), the same text is re-sent as plain text instead of
         being lost. Only if that also fails does it fall back to a file."""
@@ -138,9 +158,73 @@ class TelegramService:
             if not ok and parse_mode and "parse" in err.lower():
                 ok, err = self._post_message(self.strip_html(chunk)[: self.MAX_MESSAGE_LEN], None, markup)
             if not ok:
-                self._fallback(err, text)
-                return TelegramResult(ok=False, error=err, fell_back_to_file=True)
+                if fallback:
+                    self._fallback(err, text)
+                return TelegramResult(ok=False, error=err, fell_back_to_file=fallback)
         return TelegramResult(ok=True)
+
+    # -- redelivery ---------------------------------------------------------------------------------------------------------
+    # A message that could not be sent (Telegram or the internet down) used to be written to data/unsent_reports/ and never
+    # read again: an overnight outage silently swallowed even an emergency. These read that folder back.
+
+    def unsent(self) -> list:
+        """[(path, reason, text)] oldest first."""
+        out = []
+        try:
+            files = sorted(self.fallback_dir.glob("*.txt"))
+        except OSError:
+            return []
+        for f in files:
+            try:
+                raw = f.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            first, _, body = raw.partition("\n")
+            if first.startswith("[") and first.endswith("]"):
+                out.append((f, first[1:-1], body))
+            else:                                                          # a file written some other way: keep all of it
+                out.append((f, "", raw))
+        return out
+
+    @staticmethod
+    def _when(path: Path) -> str:
+        try:
+            return datetime.strptime(path.name[:15], "%Y%m%d-%H%M%S").strftime("%b %d %H:%M")
+        except ValueError:
+            return "earlier"
+
+    def redeliver(self, decide=None, limit: int = 10) -> dict:
+        """Send what could not be sent before, oldest first, each marked with when it was written.
+
+        `decide(text)` -> 'send' | 'hold' | 'drop' (the listener passes the outbox's decision, so a backlog that comes back at
+        3 AM waits for the morning summary unless it is an emergency). A held or dropped message is handed over and its file
+        removed; a sent one is removed once Telegram accepted it. The first failure stops the pass (still offline) and keeps the
+        rest for the next one. Re-sending never writes a new fallback file, so nothing is duplicated. -> {sent, held, left}"""
+        decide = decide or (lambda text: "send")
+        sent = held = 0
+        items = self.unsent()
+        for path, _reason, text in items[:limit]:
+            verdict = decide(text)
+            if verdict == "send":
+                if not self.send(f"📭 <i>Delayed from {self._when(path)}</i>\n{text}", fallback=False).ok:
+                    break
+                sent += 1
+            else:
+                held += 1
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        return {"sent": sent, "held": held, "left": len(self.unsent())}
+
+    def redeliverable(self) -> bool:
+        """Cheap check for a scheduler: is anything waiting AND could it be sent at all?"""
+        if not (self.enabled and self.bot_token and self.chat_id):
+            return False
+        try:
+            return any(self.fallback_dir.glob("*.txt"))
+        except OSError:
+            return False
 
     MAX_DOCUMENT_BYTES = 45 * 1024 * 1024        # Bot API limit is 50 MB; stay clear of it
 

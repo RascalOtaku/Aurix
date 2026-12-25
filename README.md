@@ -1,13 +1,21 @@
 # Aurix
-───────────────────────────────────────────────
- ⊹ ࣪ ˖ ૮( ˶ᵔ ᵕ ᵔ˶ )っ  Aurix vers. 1.0
-───────────────────────────────────────────────
+
+**A self-hosted AI workspace that runs on your hardware, asks before it acts, and keeps an audit trail.**
+
+Chat, agents, memory, deep research, documents, email/calendar — local models first (Ollama/llama.cpp/vLLM), cloud optional, your data stays home. Every tool call passes an approval gate; every action is hash-chain logged. Built and used daily by one person (a mechanic in Colorado) on a Dell micro + gaming PC. Forked from Odysseus, extended with mission control, self-improvement with sandbox-proven skills, and outcome-scored upgrades. MIT.
 
 ![Aurix](docs/aurix.jpg)
 
-A self-hosted AI workspace -- meant to be the self-hosted version of the UI experience you get from ChatGPT and Claude. But with more jank and fun. Running on your own hardware, with your own data -- local-first, privacy-first, and no trojan.
+## Quick start
 
-> **Aurix is a personal fork of [Odysseus](https://github.com/pewdiepie-archdaemon/odysseus)** — the self-hosted AI workspace by [pewdiepie-archdaemon](https://github.com/pewdiepie-archdaemon). Everything below is Odysseus's design, kept and tuned for one person's daily use.
+```bash
+git clone https://github.com/RascalOtaku/Aurix && cd Aurix && docker compose up -d --build
+```
+
+Then open http://localhost:7000
+
+Honest scope: single-user, Linux/Docker first, Windows untested, rough edges documented.
+Contact: Rascal Otaku — aurix.assistant.1.10@gmail.com
 
 ## Features
   - **Chat** -- chat with any local model or API; adding them is super simple.<br>　<sub>vLLM · llama.cpp · Ollama · OpenRouter · OpenAI</sub>
@@ -311,16 +319,6 @@ docs/      landing page (index.html) + preview clips
 ## Data
 All user data lives in `data/` (gitignored): `app.db` (sessions, messages, documents),
 `memory.json`, `presets.json`, `uploads/`, `personal_docs/`, `chroma/`, `settings.json`.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=RascalOtaku%2FAurix&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=RascalOtaku/Aurix&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=RascalOtaku/Aurix&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=RascalOtaku/Aurix&type=date&legend=top-left" />
- </picture>
-</a>
 
 ## License
 MIT -- see [LICENSE](LICENSE) and [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).

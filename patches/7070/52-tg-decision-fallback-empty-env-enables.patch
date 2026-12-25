@@ -1,0 +1,31 @@
+# Patch 52 - tg_decision subject fallback: empty env value must not enable it
+#
+# Found: 2026-12-22 daily audit, commit for u-? tg_decision subject fallback
+# (test_upgrade_tg_decision_subject_fallback.py, Dec 21 22:24).
+#
+# Problem: resolve() enables the no-subject fallback when
+# AURIX_TG_DECISION_SUBJECT_FALLBACK is anything except 0/false/no/off.
+# An empty value (VAR= in a compose/env file, a cleared setting) therefore
+# ENABLES bare-"yes" approval of the single pending organ card - the exact
+# ambiguity the subject requirement exists to prevent. The module docstring
+# also still states the message must name its subject, with no mention of
+# the fallback.
+#
+# Fix: opt-in allowlist (1/true/yes/on) instead of denylist. Default and
+# empty stay off. Docstring note is a follow-up for the lane; behavior fix
+# is the one line below.
+#
+# Test to add: patch.dict(os.environ, {"AURIX_TG_DECISION_SUBJECT_FALLBACK": ""})
+# with one pending item -> resolve("yes") is None and choose not called.
+#
+--- a/src/foundation/tg_decision.py
++++ b/src/foundation/tg_decision.py
+@@ -74,7 +74,7 @@
+         hits = [r for r in pending(now) if _says_so(text, _subject(r))]
+         # Optional fallback: if no subject match but there is exactly one pending approval,
+         # and the env flag AURIX_TG_DECISION_SUBJECT_FALLBACK is true, assume it is the intended one
+-        if not hits and os.getenv("AURIX_TG_DECISION_SUBJECT_FALLBACK", "0").strip().lower() not in ("0", "false", "no", "off"):
++        if not hits and os.getenv("AURIX_TG_DECISION_SUBJECT_FALLBACK", "0").strip().lower() in ("1", "true", "yes", "on"):
+             pending_items = pending(now)
+             if len(pending_items) == 1:
+                 hits = pending_items

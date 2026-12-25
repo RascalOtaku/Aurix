@@ -191,6 +191,7 @@ _PATTERNS = _ECON_PATTERNS + _FIELD_PATTERNS + _OPS_PATTERNS + [
     # homelab apps (before the generic pause/resume <helper> patterns, which would otherwise take "pause pihole")
     ("pihole_pause", re.compile(r"^\s*/?(?:pause|disable)\s+(?:the\s+)?(?:ads|ad\s*block(?:ing|er)?|pi-?hole)(?:\s+(?:for\s+)?(\d{1,3})\s*(?:m|min|mins|minutes?)?)?\s*$", re.I)),
     ("pihole_resume", re.compile(r"^\s*/?(?:resume|enable|unpause)\s+(?:the\s+)?(?:ads|ad\s*block(?:ing|er)?|pi-?hole)\s*$", re.I)),
+    ("pi_status", re.compile(r"^\s*/?(?:pi|the\s+pi|raspberry(?:\s+pi)?|pi\s+(?:status|health|temp(?:erature)?))\s*\??\s*$", re.I)),
     ("pihole", re.compile(r"^\s*/?(?:pi-?hole|ads|ad\s*block(?:ing|er)?)\s*\??\s*$", re.I)),
     ("tv_pause", re.compile(r"^\s*/?pause\s+(?:the\s+)?(?:tv|jellyfin|movie|show|playback)\s*$", re.I)),
     ("tv_resume", re.compile(r"^\s*/?(?:resume|unpause|play)\s+(?:the\s+)?(?:tv|jellyfin|movie|show|playback)\s*$", re.I)),
@@ -619,6 +620,12 @@ class Foundation:
             pass
         try:                                    # freelance checking its own job feed must never break scheduling either
             await self._maybe_freelance_search(now or time.time())
+        except Exception:
+            pass
+        try:                                    # the Raspberry Pi's temperature, through Pi-hole (off until Pi-hole is set up)
+            if os.environ.get("AURIX_PIHOLE_URL", "").strip():
+                for text in await asyncio.to_thread(homeapps.pi_watch, now):
+                    await self.notify_ui(text, "pi")
         except Exception:
             pass
         try:                                    # the build pipeline's approval cards (aurix_approval.py), through the outbox
@@ -1192,6 +1199,8 @@ class Foundation:
             return await asyncio.to_thread(fprinter.status_text)
         if kind == "look":
             return await asyncio.to_thread(vision.look, arg)
+        if kind == "pi_status":
+            return await asyncio.to_thread(homeapps.pi_status)
         if kind == "pihole":
             return await asyncio.to_thread(homeapps.pihole_status)
         if kind == "pihole_pause":

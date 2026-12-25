@@ -1,0 +1,47 @@
+# Patch 53 - wake: audit only the first cooldown skip per window, not every call
+#
+# Found: 2026-12-23 daily audit, wake skip-audit upgrade
+# (test_upgrade_wake_skip_audit.py, Dec 23 00:29; HEAD 0940b93a).
+#
+# Problem: wake_gpu_box() now appends a hash-chained audit record on EVERY
+# cooldown skip. Its own docstring says callers (every LLM call, every
+# GamePilot arm) may call it unconditionally, and the cooldown is 180s
+# growing to a 7200s backoff when packets go unanswered. While the GPU box
+# is off/unreachable, that turns a deliberate no-op into an unbounded stream
+# of locked, hash-chained audit writes (one per LLM call for up to 2 hours
+# per window), polluting the audit chain the trust/growth views read.
+#
+# Fix: remember in the existing wake state which last_sent window already
+# got its skip record; audit only the first skip in each window. The new
+# test still passes (first skip is audited, packet not sent). Clearing the
+# marker on the next send keeps the next window auditable.
+#
+# Test to add: after a send at t=1000, call wake_gpu_box at t=1005 and
+# t=1006; assert exactly one gpu_box_wake_skipped event.
+#
+--- a/src/foundation/wake.py
++++ b/src/foundation/wake.py
+@@ -142,13 +142,18 @@
+     if now - last < cooldown_for(streak):
+         # Record that a wake attempt was intentionally skipped due to cooldown
+-        try:
+-            from src.foundation import audit
+-            audit.append("gpu_box_wake_skipped", reason=reason[:120])
+-        except Exception:
+-            pass
++        # (once per cooldown window: callers may call this on every LLM
++        # call, so auditing every skip would flood the audit chain)
++        if state.get("skip_audited_for") != last:
++            try:
++                audit.append("gpu_box_wake_skipped", reason=reason[:120])
++                state["skip_audited_for"] = last
++                _save_state(state)
++            except Exception:
++                pass
+         return False
+     sent = send_magic_packet()
+     state["last_sent"] = now
++    state.pop("skip_audited_for", None)
+     if sent:
+         if not streak:
+             state["first_sent"] = now
