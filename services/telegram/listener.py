@@ -421,6 +421,11 @@ class TelegramListener:
                 from src.foundation import outbox
                 for text, kb in outbox.due_items():              # the morning summary (+ held cards), or one emergency follow-up
                     await self._notify(text, kb)
+                if self._service.redeliverable():                # messages that failed while Telegram or the internet was down
+                    loop = asyncio.get_event_loop()
+                    res = await loop.run_in_executor(None, lambda: self._service.redeliver(decide=outbox.decide))
+                    if res["sent"] or res["held"]:
+                        logger.info("redelivered %d unsent message(s), %d held for later, %d left", res["sent"], res["held"], res["left"])
             except asyncio.CancelledError:
                 raise
             except Exception as e:

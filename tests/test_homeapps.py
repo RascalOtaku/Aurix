@@ -13,8 +13,9 @@ from src.foundation import homeapps  # noqa: E402
 
 
 class FakePihole:
-    def __init__(self, password_ok=True, v6=True):
+    def __init__(self, password_ok=True, v6=True, temp=48.5, hot=60, remote_core="v6.0.4"):
         self.ok, self.v6, self.calls = password_ok, v6, []
+        self.temp, self.hot, self.remote_core = temp, hot, remote_core
 
     def __call__(self, method, url, headers, body):
         self.calls.append((method, url, headers, json.loads(body) if body else None))
@@ -30,6 +31,14 @@ class FakePihole:
                                     "gravity": {"domains_being_blocked": 150000}}).encode()
         if path == "api/dns/blocking":
             return 200, json.dumps({"blocking": "enabled", "timer": None}).encode()
+        if path == "api/info/system":
+            return 200, json.dumps({"system": {"uptime": 864000, "memory": {"ram": {"%used": 41.2}},
+                                               "cpu": {"nprocs": 4, "load": {"raw": [0.31, 0.2, 0.1]}}}}).encode()
+        if path == "api/info/sensors":
+            return 200, json.dumps({"sensors": {"cpu_temp": self.temp, "hot_limit": self.hot, "unit": "C"}}).encode()
+        if path == "api/info/version":
+            return 200, json.dumps({"version": {"core": {"local": {"version": "v6.0.4"}, "remote": {"version": self.remote_core}},
+                                                "ftl": {"local": {"version": "v6.1"}, "remote": {"version": "v6.1"}}}}).encode()
         return 404, b""
 
 
@@ -51,6 +60,41 @@ class PiholeTests(unittest.TestCase):
         closed = sum(1 for m, u, *_ in fp.calls if m == "DELETE" and u.endswith("/api/auth"))
         self.assertEqual(opened, closed)                                       # Pi-hole limits sessions: never leak one
         self.assertTrue(all(h.get("X-FTL-SID") == "SID1" for m, u, h, b in fp.calls if "/api/stats" in u))
+
+    def test_status_logs_in_once(self):
+        fp = FakePihole()
+        homeapps.pihole_status(fp)
+        self.assertEqual(sum(1 for m, u, *_ in fp.calls if m == "POST" and u.endswith("/api/auth")), 1)
+
+    def test_pi_health_and_updates(self):
+        fp = FakePihole(remote_core="v6.0.5")
+        text = homeapps.pi_status(fp)
+        self.assertIn("CPU 48.5 °C (limit 60)", text)
+        self.assertIn("load 0.31 on 4 cores", text)
+        self.assertIn("RAM 41%", text)
+        self.assertIn("up 10.0 d", text)
+        self.assertIn("core v6.0.4 → v6.0.5", text)
+        self.assertEqual(sum(1 for m, u, *_ in fp.calls if m == "POST" and u.endswith("/api/auth")), 1)   # three reads, one login
+        self.assertIn("up to date", homeapps.pi_status(FakePihole()))
+        self.assertIn("TOO HOT", homeapps.pi_status(FakePihole(temp=61)))
+
+    def test_pi_watch_warns_when_hot_at_most_every_six_hours(self):
+        t = 1_000_000.0
+        self.assertEqual(homeapps.pi_watch(t, FakePihole(temp=50)), [])
+        hot = FakePihole(temp=63)
+        self.assertEqual(homeapps.pi_watch(t + 60, hot), [])                           # checked at most every 30 min
+        (msg,) = homeapps.pi_watch(t + 1801, hot)
+        self.assertIn("63 °C", msg)
+        self.assertEqual(homeapps.pi_watch(t + 1801 * 2, hot), [])                     # not again within 6 h
+        self.assertEqual(len(homeapps.pi_watch(t + 1801 + 6 * 3600 + 1, hot)), 1)
+
+    def test_pi_watch_is_off_without_pihole_and_command_parses(self):
+        from src.foundation import commands
+        with mock.patch.dict(os.environ, {"AURIX_PIHOLE_URL": ""}):
+            self.assertEqual(homeapps.pi_watch(1.0, FakePihole(temp=90)), [])
+        for t in ("pi", "Pi?", "raspberry pi", "pi temp"):
+            self.assertEqual(commands.parse(t), ("pi_status", ""))
+        self.assertEqual(commands.parse("pihole")[0], "pihole")
 
     def test_pause_is_bounded_and_resume(self):
         fp = FakePihole()

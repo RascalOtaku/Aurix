@@ -102,7 +102,11 @@ jobs:
       - name: Install pip-audit
         run: python -m pip install pip-audit==2.10.1
       - name: pip-audit -r requirements.txt
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # Skipped advisories live in .github/pip-audit-ignore.txt, each with its written reason and a re-check date.
+        run: |
+          ignores=$(grep -vE '^[[:space:]]*(#|$)' .github/pip-audit-ignore.txt | awk '{print "--ignore-vuln " $1}' | tr '\n' ' ')
+          echo "skipping (see .github/pip-audit-ignore.txt): ${ignores:-none}"
+          pip-audit -r requirements.txt --progress-spinner off $ignores
 
   images:
     name: Docker images (build and boot)

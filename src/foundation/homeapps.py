@@ -71,37 +71,44 @@ def _pihole_session(http: Http) -> Tuple[Optional[str], str]:
     return str(sess.get("sid") or ""), ""
 
 
-def _pihole(method: str, path: str, body: Optional[dict], http: Http) -> Tuple[Optional[dict], str]:
+def _pihole_many(calls: List[Tuple[str, str, Optional[dict]]], http: Http) -> List[Tuple[Optional[dict], str]]:
+    """Several API calls on ONE login (Pi-hole 6 limits sessions and logins; a status check used to log in twice)."""
     sid, why = _pihole_session(http)
     if sid is None:
-        return None, why
+        return [(None, why)] * len(calls)
     base = _url("AURIX_PIHOLE_URL")
     hdr = {"X-FTL-SID": sid, "Content-Type": "application/json"} if sid else {"Content-Type": "application/json"}
+    out: List[Tuple[Optional[dict], str]] = []
     try:
-        code, raw = http(method, base + path, hdr, json.dumps(body).encode() if body is not None else None)
-    except (urllib.error.URLError, OSError) as ex:
-        return None, f"Pi-hole unreachable ({type(ex).__name__})"
+        for method, path, body in calls:
+            try:
+                code, raw = http(method, base + path, hdr, json.dumps(body).encode() if body is not None else None)
+            except (urllib.error.URLError, OSError) as ex:
+                out.append((None, f"Pi-hole unreachable ({type(ex).__name__})"))
+                continue
+            out.append(((_json(raw) or {}), "") if code == 200 else (None, f"Pi-hole answered HTTP {code}"))
     finally:
         if sid:
             try:
                 http("DELETE", base + "/api/auth", {"X-FTL-SID": sid}, None)                 # never leak a session slot
             except (urllib.error.URLError, OSError):
                 pass
-    if code != 200:
-        return None, f"Pi-hole answered HTTP {code}"
-    return (_json(raw) or {}), ""
+    return out
+
+
+def _pihole(method: str, path: str, body: Optional[dict], http: Http) -> Tuple[Optional[dict], str]:
+    return _pihole_many([(method, path, body)], http)[0]
 
 
 def pihole_status(http: Http = None) -> str:
     http = http or _http
-    data, why = _pihole("GET", "/api/stats/summary", None, http)
+    (data, why), (state, _) = _pihole_many([("GET", "/api/stats/summary", None), ("GET", "/api/dns/blocking", None)], http)
     if data is None:
         return "🛡️ " + why + "."
     q = data.get("queries") or {}
     blocked, total = int(q.get("blocked") or 0), int(q.get("total") or 0)
     pct = float(q.get("percent_blocked") or (100.0 * blocked / total if total else 0))
     domains = (data.get("gravity") or {}).get("domains_being_blocked")
-    state, _ = _pihole("GET", "/api/dns/blocking", None, http)
     mode = str((state or {}).get("blocking", "?"))
     timer = (state or {}).get("timer")
     line = f"🛡️ Pi-hole: blocking <b>{e(mode)}</b>" + (f" (back on in {int(timer // 60) or 1} min)" if timer else "")
@@ -125,6 +132,95 @@ def pihole_resume(http: Http = None) -> str:
         return "🛡️ " + why + "."
     audit.append("pihole_resumed")
     return "🛡️ Ad-blocking is back on."
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# the Raspberry Pi itself, read through the Pi-hole API it already runs (no new service, no SSH)
+# ---------------------------------------------------------------------------------------------------------------------------------
+# The Pi carries the whole house's DNS. What usually kills a Pi is heat (it throttles, then crashes) and age; a TCP check only
+# notices once it is already down. Pi-hole 6 reports the board's temperature, load, memory and uptime, and whether updates exist.
+
+PI_HOT_DEFAULT = 80.0          # deg C: where a Pi 4/5 starts throttling, used if Pi-hole reports no limit of its own
+PI_ALERT_EVERY = 6 * 3600
+
+
+def pi_health(http: Http = None) -> Tuple[Optional[dict], str]:
+    """{temp, hot_limit, unit, load, cpus, ram_pct, uptime_s, updates: [..]} or (None, why). Missing fields stay None."""
+    http = http or _http
+    (sysinfo, why), (sensors, _), (versions, _) = _pihole_many(
+        [("GET", "/api/info/system", None), ("GET", "/api/info/sensors", None), ("GET", "/api/info/version", None)], http)
+    if sysinfo is None:
+        return None, why
+    sysd, sen = (sysinfo.get("system") or {}), ((sensors or {}).get("sensors") or {})
+    cpu, ram = (sysd.get("cpu") or {}), ((sysd.get("memory") or {}).get("ram") or {})
+    load = ((cpu.get("load") or {}).get("raw") or [None])[0]
+    updates = []
+    for name, comp in ((versions or {}).get("version") or {}).items():
+        if not isinstance(comp, dict):
+            continue
+        local = str(((comp.get("local") or {}).get("version")) or "")
+        remote = str(((comp.get("remote") or {}).get("version")) or "")
+        if local and remote and local != remote and name in ("core", "web", "ftl"):
+            updates.append(f"{name} {local} → {remote}")
+
+    def num(v):
+        return float(v) if isinstance(v, (int, float)) else None
+    return {"temp": num(sen.get("cpu_temp")), "hot_limit": num(sen.get("hot_limit")), "unit": str(sen.get("unit") or "C"),
+            "load": num(load), "cpus": cpu.get("nprocs"), "ram_pct": num(ram.get("%used")), "uptime_s": num(sysd.get("uptime")),
+            "updates": updates}, ""
+
+
+def pi_status(http: Http = None) -> str:
+    h, why = pi_health(http)
+    if h is None:
+        return "🍓 " + why + "."
+    parts = []
+    if h["temp"] is not None:
+        limit = h["hot_limit"] or PI_HOT_DEFAULT
+        flag = " 🔥 TOO HOT" if h["temp"] >= limit else (" ⚠️ warm" if h["temp"] >= limit - 10 else "")
+        parts.append(f"CPU {h['temp']:.1f} °{e(h['unit'])} (limit {limit:g}){flag}")
+    if h["load"] is not None:
+        parts.append(f"load {h['load']:.2f}" + (f" on {h['cpus']} cores" if h["cpus"] else ""))
+    if h["ram_pct"] is not None:
+        parts.append(f"RAM {h['ram_pct']:.0f}%")
+    if h["uptime_s"] is not None:
+        parts.append(f"up {h['uptime_s'] / 86400:.1f} d")
+    lines = ["🍓 <b>Raspberry Pi</b> (through Pi-hole): " + (" · ".join(parts) or "no readings")]
+    lines.append(("⬆️ Pi-hole updates: " + ", ".join(e(u) for u in h["updates"]) + " (run <code>pihole -up</code> on the Pi)")
+                 if h["updates"] else "Pi-hole is up to date.")
+    return "\n".join(lines)
+
+
+def _state_path():
+    from pathlib import Path
+    return Path(os.getenv("AURIX_PROJECT_ROOT", "/app")) / "data" / "homeapps" / "pi_state.json"
+
+
+def pi_watch(now: float = None, http: Http = None, every: int = 30 * 60) -> List[str]:
+    """Scheduler hook: at most every 30 min, read the Pi's temperature; a message (at most every 6 h) when it is at its limit.
+    Off until Pi-hole is set up. An unreachable Pi is the homelab probe's job, not this one."""
+    import time as _t
+    if not _url("AURIX_PIHOLE_URL"):
+        return []
+    now = now or _t.time()
+    path = _state_path()
+    st = _json(path.read_bytes()) if path.exists() else None
+    st = st if isinstance(st, dict) else {}
+    if now - float(st.get("checked", 0)) < every:
+        return []
+    st["checked"] = now
+    out: List[str] = []
+    h, _ = pi_health(http)
+    if h and h["temp"] is not None:
+        limit = h["hot_limit"] or PI_HOT_DEFAULT
+        if h["temp"] >= limit and now - float(st.get("alerted", 0)) >= PI_ALERT_EVERY:
+            st["alerted"] = now
+            audit.append("pi_hot", temp=round(h["temp"], 1), limit=limit)
+            out.append(f"🍓 The Raspberry Pi is at <b>{h['temp']:.0f} °{e(h['unit'])}</b> (its limit is {limit:g}). It throttles and "
+                       "can crash when this hot, and it runs the house's DNS: check its fan and airflow. <code>pi</code> for details.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(st), encoding="utf-8")
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------

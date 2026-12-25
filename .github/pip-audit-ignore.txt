@@ -1,0 +1,11 @@
+# Advisories pip-audit may skip, ONE ID PER LINE (the first word); everything after it is the written reason the CI rule asks for.
+# Every entry must have: no fixed release published, a reason AURIX is not exposed, and a re-check date. Remove the line as soon as
+# a fixed version exists (Dependabot will propose it) - the audit then guards that package again.
+#
+# 2026-12-25 - no fixed release exists (pillow 13.0.0 and orjson 3.13.0 are the newest; older versions carry MORE advisories, so a
+# downgrade is worse). Re-check by 2027-01-31.
+CVE-2026-137940   pillow ImageMath INT32_MIN / -1 divide crash. AURIX never calls ImageMath; pillow comes in only via fastembed (text embeddings).
+PYSEC-2026-4403   orjson.loads key-hash collision. orjson comes in only via chromadb-client, decoding responses from the LOCAL Chroma server.
+PYSEC-2026-4404   orjson.dumps list of strings then numbers overflows. Chroma payloads never mix strings and numbers in one list.
+PYSEC-2026-4405   orjson.loads on a released memoryview. chromadb-client passes bytes/str, never a released memoryview.
+PYSEC-2026-4406   orjson.dumps nested-array close overflow. Only computed embeddings are nested arrays; nothing attacker-shaped.

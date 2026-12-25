@@ -7,6 +7,9 @@ in `pyproject.toml` and `package.json`.
 ## [Unreleased]
 
 ### Added
+- `pi`: the Raspberry Pi's temperature, load, memory, uptime and pending Pi-hole updates, read through the Pi-hole API it
+  already runs; AURIX warns (at most every 6 h) when the board reaches its temperature limit, since heat is what takes a Pi
+  down, and it carries the house's DNS.
 - **Housekeeping lane** (`src/foundation/ops.py` + host-side `scripts/aurix_ops_agent.py`, run by the upgrade agent's existing
   cron): AURIX updates itself (`update aurix`: sync with GitHub, rebuild, health-check with automatic rollback, then an
   `econ check` on the new build), prunes GitHub branches (`repo cleanup`: a read-only scan, then a card naming exactly the
@@ -60,6 +63,14 @@ in `pyproject.toml` and `package.json`.
   Settings integration type (plus URL encoding and the unknown-type no-op).
 
 ### Fixed
+- Telegram messages that failed while Telegram or the internet was down were written to `data/unsent_reports/` and never
+  sent: an overnight outage swallowed even emergencies. They are now redelivered when Telegram is reachable again, marked
+  "Delayed from ...", through the outbox (quiet hours still apply; emergencies go straight through). Sends now wait out a
+  429 for as long as Telegram asks (capped at 30 s) and retry network blips and 5xx; two failures in the same second no
+  longer overwrite each other's file.
+- Pi-hole status logged in twice per check (Pi-hole 6 limits sessions and logins); it now uses one session.
+- CI's dependency audit was red on advisories with no fixed release (pillow 13.0.0, orjson 3.13.0, the newest versions;
+  older ones carry more). Each is now skipped with its written reason and a re-check date in `.github/pip-audit-ignore.txt`.
 - **`static/js/settings.js` and `static/js/admin.js` did not parse** (broken by the 2026-10-02 api.js migration,
   `e02830e`), so the browser refused to evaluate them and every module importing settings.js (chat renderer, model
   picker, slash commands, email library, the admin panel) failed with them. Restored the deleted `try {` in the
