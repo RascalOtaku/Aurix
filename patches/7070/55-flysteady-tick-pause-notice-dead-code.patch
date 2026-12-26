@@ -1,0 +1,77 @@
+# Patch 55 - flysteady: tick() pause notice is dead code (never fires)
+#
+# Found: 2026-12-25 daily audit, flysteady tick-pause-message upgrade
+# (test_upgrade_tick_pause_message.py, Dec 25 06:44; HEAD ebd8cf23).
+#
+# Problem: tick() returns "Night training is paused: ..." only when
+# should_start() reports "paused", which requires st["paused"] set.
+# But every producer of "paused" also sets on=False (the 2-fail
+# transition in tick(), and set_enabled(False, why)), and
+# set_enabled(True) clears "paused". tick() returns None at the
+# enabled() gate (on must be True) before ever reaching the paused
+# branch, so the new notice can never fire in a real state. The new
+# test hand-crafts the unreachable on=True + paused state, and in
+# that state the notice repeats on every tick (no notified flag).
+# Reproduced locally against the live file: real paused state
+# (on=False) -> tick() None; test state -> message every call.
+#
+# Fix: check the paused state before the enabled() gate and send the
+# notice exactly once per pause (paused_notified flag, cleared on
+# re-enable, set at the 2-fail transition which already messages the
+# owner in detail). Env kill switch still silences everything.
+# Removes the unreachable branch; should_start() is unchanged.
+#
+# Test to update: test_upgrade_tick_pause_message.py should use the
+# real state {"on": False, "paused": "2 nights ..."} and assert the
+# first tick() returns the notice and the second returns None.
+#
+--- a/src/foundation/flysteady.py
++++ b/src/foundation/flysteady.py
+@@ -57,11 +57,12 @@
+     st = load()
+     st["on"] = bool(on)
+     if on:
+-        st["fails"], st["paused"] = 0, ""
++        st["fails"], st["paused"], st["paused_notified"] = 0, "", False
+     elif why:
+-        st["paused"] = why
++        st["paused"], st["paused_notified"] = why, False
+     else:
+         st.pop("paused", None)
++        st.pop("paused_notified", None)
+     save(st)
+ 
+ 
+@@ -115,6 +116,13 @@
+ def tick(now: float, local_hour: int, panel: Optional[Dict[str, Any]] = None, growth: Optional[Dict[str, Any]] = None, request=None) -> Optional[str]:
+     """One pass. Returns a message for the owner (the morning report, a pause notice, a start notice) or None. Never raises."""
+     try:
++        if os.environ.get("AURIX_FLY_STEADY", "1").strip().lower() in ("0", "false", "no", "off"):
++            return None
++        st0 = load()
++        if st0.get("paused") and not st0.get("paused_notified"):
++            st0["paused_notified"] = True
++            save(st0)
++            return f"\U0001F41B Night training is paused: {st0['paused']}."
+         if not enabled():
+             return None
+         if panel is None:
+@@ -135,7 +143,7 @@
+                 return f"\U0001F41B The fly trained last night: {why}."
+             st["fails"] = int(st.get("fails", 0)) + 1
+             if st["fails"] >= MAX_CONSECUTIVE_FAILS:
+-                st["on"], st["paused"] = False, f"{st['fails']} nights in a row did not pass: {why}"
++                st["on"], st["paused"], st["paused_notified"] = False, f"{st['fails']} nights in a row did not pass: {why}", True
+                 save(st)
+                 return (f"\U0001F41B The fly's night training did not pass {st['fails']} nights in a row ({why}). I turned it off so it does not keep failing. "
+                         "Usually the Minecraft launcher needs signing in or the school world needs creating on the PC. Say <code>fly auto on</code> when that is fixed.")
+@@ -143,9 +151,6 @@
+             return f"\U0001F41B The fly's night training did not pass ({why}). I will try once more tomorrow night."
+         go, reason = should_start(panel, growth, st, now, local_hour)
+         if not go:
+-            if reason == "paused":
+-                # Inform owner why training is paused
+-                return f"\U0001F41B Night training is paused: {st.get('paused', 'unknown reason')}."
+             return None
+         nxt = str(growth.get("next_lesson") or "")
+         if not re.fullmatch(r"[a-z]{3,12}", nxt):
