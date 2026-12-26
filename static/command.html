@@ -280,6 +280,10 @@
   <section class="card c6"><h2>Self-check exam <span class="small" id="checks-n"></span></h2><div id="checks"></div></section>
   <section class="card c6"><h2>Lessons from the teacher <span class="small" id="lessons-n"></span></h2><div id="lessons"></div></section>
   <section class="card c6"><h2>Handed over <span class="small" id="autonomy-n"></span></h2><div id="autonomy"></div></section>
+  <section class="card c6"><h2>Hearthwild crew <span class="small" id="hw-n"></span></h2>
+    <div class="sendrepo"><input id="hw-ask" type="text" maxlength="600" autocomplete="off" placeholder="e.g. check every Willow prop has collision and a pivot at the base" aria-label="A Hearthwild job">
+      <button type="button" id="hw-go">Send to AURIX</button></div>
+    <div class="dim small" id="hw-info" style="margin:6px 0 8px"></div><div id="hearthwild"></div></section>
   <section class="card c7"><h2>Skills <span class="small" id="skills-n"></span></h2><div id="skills"></div>
     <div class="dim small" style="margin-top:10px">Make one in Telegram: <code>forge: &lt;a small tool&gt;</code>. It is tested in the sandbox first; nothing runs until you approve it here or with <code>approve skill &lt;name&gt;</code>.</div></section>
   <section class="card c7"><h2>Missions <span class="small">say <code>mission: &lt;goal&gt;</code> in Telegram</span></h2><div id="missions"></div>
@@ -927,6 +931,8 @@ $("upg-toggle").addEventListener("click", () => act(upgOn ? "upg_off" : "upg_on"
 $("upg-now").addEventListener("click", () => act("upg_now", "", $("upg-now")));
 $("upg-add").addEventListener("click", async () => { const i = $("upg-idea"), v = i.value.trim(); if (v.length < 8) { toast("Describe the upgrade in a sentence"); return; } await act("upg_add", v, $("upg-add")); i.value = ""; });
 $("upg-idea").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("upg-add").click(); });
+$("hw-go").addEventListener("click", async () => { const i = $("hw-ask"), v = i.value.trim(); if (v.length < 8) { toast("Say the Hearthwild job in a sentence"); return; } await act("hw_request", v, $("hw-go")); i.value = ""; });
+$("hw-ask").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("hw-go").click(); });
 
 function drawUpgrades(u) {
   const box = $("upgrades"); box.replaceChildren();
@@ -1151,6 +1157,28 @@ function drawAutonomy(a) {
   });
 }
 
+function drawHearthwild(h) {
+  const box = $("hearthwild"), jobs = (h && h.jobs) || []; box.replaceChildren();
+  $("hw-n").textContent = h && h.lessons ? h.lessons + " lessons, " + h.accepted + " accepted" : "";
+  const info = [(h.pc_busy ? "Holding heavy work: " : "") + (h.pc_why || ""), h.staging_ok ? "staging ready" : "staging: " + (h.staging || "not set up"),
+                h.gift_frozen ? "gift build frozen until " + h.freeze_until : ""].filter(Boolean).join(" · ");
+  $("hw-info").textContent = "AURIX takes: " + ((h.aurix_lanes || []).join(", ")) + ". Harder work goes to the crew. " + info + (h.ready_hint ? " · " + h.ready_hint : "");
+  if (!jobs.length) { empty(box, "No Hearthwild jobs yet. Easy work (checks, renames, logs, reports) goes to AURIX and lands in staging for UE-01."); return; }
+  jobs.forEach((j) => {
+    const row = el("div", { class: "row" }); row.appendChild(el("b", {}, j.ask));
+    row.appendChild(el("span", { class: "tag " + (j.status === "accepted" ? "active" : j.status === "shipped" ? "pending" : j.status) }, j.route === "AURIX" ? j.status : "→ " + j.route));
+    row.appendChild(el("div", { class: "dim small" }, j.id + " · " + j.lane + " · " + (j.last || "") + (j.note ? " · " + j.note : "")));
+    if (j.status === "shipped") {
+      [["hw_accept", "Accept"], ["hw_changes", "Send back"], ["hw_reject", "Turn down"]].forEach(([a, label]) => {
+        const b = el("button", { type: "button" }, label);
+        b.addEventListener("click", async () => { const why = a === "hw_accept" ? "" : (prompt("Why? (it goes in the Hearthwild notes)") || ""); await act(a, j.id + " " + why, b); });
+        row.appendChild(b);
+      });
+    }
+    box.appendChild(row);
+  });
+}
+
 function render() {
   $("clock").textContent = state.local_time;
   if (changed("xp", state.xp)) drawLevel(state.xp);
@@ -1186,6 +1214,7 @@ function render() {
   if (changed("checks", state.checks)) drawChecks(state.checks);
   if (changed("lessons", state.lessons)) drawLessons(state.lessons || []);
   if (changed("autonomy", state.autonomy)) drawAutonomy(state.autonomy || { runs: [] });
+  if (changed("hearthwild", state.hearthwild)) drawHearthwild(state.hearthwild || { jobs: [] });
   if (changed("addons", state.addons)) drawAddons(state.addons || []);
   if (changed("monitors", state.monitors)) drawMonitors(state.monitors || []);
   if (changed("memory", state.memory)) drawMemory(state.memory || {});

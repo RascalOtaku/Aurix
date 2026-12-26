@@ -337,6 +337,11 @@ def _economy_panel() -> Dict[str, Any]:
     return panel.panel()
 
 
+def _hearthwild_panel() -> Dict[str, Any]:
+    from src.foundation import hearthwild
+    return hearthwild.panel()
+
+
 def _fabricate_panel() -> Dict[str, Any]:
     from src.foundation import fabricate
     return fabricate.panel()
@@ -428,6 +433,7 @@ def snapshot(system_probes: Optional[Dict[str, Callable[[], Any]]] = None,
         "lessons": safe("lessons", panels.lessons, []),
         "checks": safe("checks", panels.checks, {"have": False}),
         "autonomy": safe("autonomy", panels.autonomy, {"runs": []}),
+        "hearthwild": safe("hearthwild", _hearthwild_panel, {"jobs": []}),
         "monitors": safe("monitors", lambda: addons.probe_monitors(organs, homelab_rows, addon_list), []),
         "server": safe("server", lambda: server_stats(raw), {}),
         "running": safe("running", lambda: running_now(base, raw), {"mission": None, "models": [], "in_flight": 0, "standing_active": 0}),
