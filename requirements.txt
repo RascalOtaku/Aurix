@@ -1,13 +1,13 @@
 # Core web/DB stack pinned to what a clean install resolved on 2026-11-12 (Dependabot bumps them),
 # so a surprise major release can't change the app under a running deploy.
-fastapi==0.162.5
-uvicorn==0.54.0
+fastapi==0.165.0
+uvicorn==0.55.0
 python-multipart
 python-dotenv
-httpx==0.28.1
+httpx==0.29.0
 pydantic>=2.14.2
 pydantic-settings>=2.16.2
-SQLAlchemy==2.1.8
+SQLAlchemy==2.1.9
 pypdf
 beautifulsoup4
 charset-normalizer
