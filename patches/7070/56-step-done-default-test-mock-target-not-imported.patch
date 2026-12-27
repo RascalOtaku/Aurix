@@ -1,0 +1,52 @@
+# Patch 56 - tests/test_upgrade_step_done_default_message.py: committed
+# upgrade test fails standalone (2026-12-26) + orphaned duplicate docstring
+#
+# WHAT: import conductor alongside todaycards so mock.patch can find its
+# target, and delete the duplicated docstring string left as a no-op
+# statement inside step_done(). Production behavior unchanged: the
+# Dec 26 upgrade itself (empty conductor.mark_done reply -> "Done.")
+# is correct in source.
+#
+# CAUSE: the Dec 26 16:51 self-upgrade test patches
+# 'src.foundation.conductor', but todaycards imports conductor lazily
+# inside step_done(), so in a fresh process the src.foundation package
+# has no 'conductor' attribute and patch() raises AttributeError before
+# either assertion runs. Verified on the live 7070 via the read-only
+# gate: 2 failed in 0.27s, deterministic standalone. It only passes
+# when an earlier test in the same process imported conductor first -
+# order-dependent green, same class as Patches 43 and 47 (third
+# occurrence; the upgrade lane's test template keeps generating it).
+# The same upgrade also inserted the key-trim lines between step_done's
+# docstring and its body and left a second copy of the docstring as a
+# dead string statement (same insertion pattern seen in modelprep
+# refresh() in the Dec 25 22:48 upgrade, not patched here).
+#
+# SEVERITY: LOW (test-only red in the tree; standalone/CI runs fail,
+# full-suite order masks it; no production behavior affected).
+#
+# TESTS: verified locally against the exact 7070 files with a stub
+# conductor: original 2 errors, fixed 2 passed. Lane should run
+# tests/test_upgrade_step_done_default_message.py alone after applying.
+# Not applied, not pushed - gated on the owner's tap / lane filing
+# like 35-55.
+--- orig/tests/test_upgrade_step_done_default_message.py
++++ fixed/tests/test_upgrade_step_done_default_message.py
+@@ -1,7 +1,7 @@
+ import unittest
+ from unittest import mock
+ 
+-from src.foundation import todaycards
++from src.foundation import conductor, todaycards  # noqa: F401 - import conductor so mock.patch can find it
+ 
+ class TestStepDoneDefaultMessage(unittest.TestCase):
+     def test_empty_conductor_response_returns_done(self):
+--- orig/src/foundation/todaycards.py
++++ fixed/src/foundation/todaycards.py
+@@ -107,7 +107,6 @@
+     """The owner finished a business-board step: tick it (conductor.mark_done accepts only known steps)."""
+     # Trim whitespace that owners might include accidentally
+     key = (key or "").strip()
+-    """The owner finished a business-board step: tick it (conductor.mark_done accepts only known steps)."""
+     if not KEY_RX.match(key or ""):
+         return "That is not a step I know."
+     from src.foundation import conductor
