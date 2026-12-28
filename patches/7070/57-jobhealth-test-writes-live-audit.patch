@@ -1,0 +1,80 @@
+# Patch 57 - jobhealth upgrade test writes a fake failure to the LIVE
+# audit log (2026-12-26 20:51 upgrade) + "1 times" + duplicate docstring
+#
+# WHAT: seed jobhealth._state directly in the test instead of calling
+# record(), clear module state in setUp/tearDown, pluralize summary()
+# ("1 time" / "2 times"), and delete the duplicated docstring string
+# left as a no-op statement in failing().
+#
+# CAUSE: record() appends audit event tick_job_failed whenever the
+# per-(job,error) rate limit is due, which for a fresh job name is
+# immediately (audited starts 0.0). The committed test calls
+# record("job_"+"x"*100, RuntimeError("oops"), now=1600000000), so
+# EVERY run of this test on the 7070 writes a fake tick_job_failed
+# event to the live audit chain - the exact signal Sentinel's
+# runtime-error detector reads. Same live-state-pollution class as
+# Patch 44. This audit deliberately did NOT run the test via the gate.
+# The test also asserts the ungrammatical "1 times" that summary()
+# emits, and never clears module-global _state, so its fake job leaks
+# into any later test in the same process.
+#
+# SEVERITY: LOW-MEDIUM (test-only, but it corrupts the audit signal
+# the module exists to produce; production summary/failing otherwise
+# correct).
+#
+# TESTS: verified locally against the exact 7070 files: fixed test
+# 1 passed (unittest), summary pluralization checked for n=1 and n=2.
+# Lane should run tests/test_upgrade_jobhealth_full_name.py alone
+# after applying and confirm no tick_job_failed audit event appears.
+# Not applied, not pushed - GitHub push needs owner tap like 35-56.
+--- orig/src/foundation/jobhealth.py
++++ fixed/src/foundation/jobhealth.py
+@@ -51,7 +51,6 @@
+ 
+ def failing(now: Optional[float] = None, within_s: float = 3 * 3600) -> List[dict]:
+     """Jobs that failed in the last `within_s`, most frequent first: [{job, error, why, times, last}]."""
+-    """Jobs that failed in the last `within_s`, most frequent first: [{job, error, why, times, last}]."""
+     now = time.time() if now is None else now
+     with _lock:
+         rows = [{"job": j, "error": e, "why": s.get("msg", ""), "times": s["n"], "last": s.get("last", 0)} for (j, e), s in _state.items() if now - s.get("last", 0) <= within_s]
+@@ -68,5 +67,5 @@
+     lines = []
+     for r in rows:
+         ago = int((now if now is not None else time.time()) - r["last"])
+-        lines.append(f"{r['job']} ({r['error']}): {r['times']} times, last {ago}s ago")
++        lines.append(f"{r['job']} ({r['error']}): {r['times']} time{'s' if r['times'] != 1 else ''}, last {ago}s ago")
+     return "\n".join(lines)
+--- orig/tests/test_upgrade_jobhealth_full_name.py
++++ fixed/tests/test_upgrade_jobhealth_full_name.py
+@@ -1,18 +1,23 @@
+ import unittest
+-import time
+ from src.foundation import jobhealth
+ 
+ class T(unittest.TestCase):
++    def setUp(self):
++        jobhealth._state.clear()
++
++    def tearDown(self):
++        jobhealth._state.clear()
++
+     def test_full_job_name_appears_in_summary(self):
+-        # Prepare a long job name
++        # Seed state directly: record() would append a fake
++        # tick_job_failed event to the LIVE audit log (its rate limit
++        # is due immediately for a fresh job), polluting Sentinel.
+         long_name = "job_" + "x" * 100
+-        # Simulate a failure
+-        exc = RuntimeError("oops")
+-        # Use a fixed timestamp
+         fixed_now = 1_600_000_000.0
+-        jobhealth.record(long_name, exc, now=fixed_now)
+-        # Get summary with the same now so ago is zero
++        jobhealth._state[(long_name, "RuntimeError")] = {
++            "n": 1, "first": fixed_now, "last": fixed_now,
++            "msg": "oops", "audited": fixed_now}
+         summary = jobhealth.summary(now=fixed_now, within_s=10_000)
+         self.assertIn(long_name, summary)
+         self.assertIn("RuntimeError", summary)
+-        self.assertIn("1 times", summary)
++        self.assertIn("1 time,", summary)
