@@ -16,6 +16,20 @@ from src.mcp_manager import McpManager
 
 logger = logging.getLogger(__name__)
 
+
+def _oauth_redirect_uri() -> str:
+    """Where Google sends the browser after an MCP sign-in.
+
+    Built from APP_PORT (the port AURIX is published on, 7000 by default) so it is right when
+    AURIX runs on another port; AURIX_OAUTH_REDIRECT_URI overrides it completely. The authorize
+    step and the code exchange must use the same value, which is why both call this.
+    """
+    override = (os.environ.get("AURIX_OAUTH_REDIRECT_URI") or "").strip()
+    if override:
+        return override
+    port = (os.environ.get("APP_PORT") or "7000").strip() or "7000"
+    return f"http://localhost:{port}/api/mcp/oauth/callback"
+
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
 
@@ -369,7 +383,7 @@ def setup_mcp_routes(mcp_manager: McpManager):
 
             # For Desktop App creds, redirect to localhost — the user will
             # paste the resulting URL back if they're on a different device.
-            redirect_uri = "http://localhost:7000/api/mcp/oauth/callback"
+            redirect_uri = _oauth_redirect_uri()
 
             params = {
                 "client_id": client_id,
@@ -437,7 +451,7 @@ def setup_mcp_routes(mcp_manager: McpManager):
             client_id = keys["client_id"]
             client_secret = keys["client_secret"]
 
-            redirect_uri = "http://localhost:7000/api/mcp/oauth/callback"
+            redirect_uri = _oauth_redirect_uri()
 
             async with httpx.AsyncClient() as client:
                 resp = await client.post(
@@ -547,7 +561,7 @@ def _oauth_authorize_page(auth_url: str, server_id: str, host: str) -> str:
   <div class="divider"></div>
   <form method="POST" action="http://{host}/api/mcp/oauth/exchange/{server_id}">
     <p>Paste the URL from your browser after signing in:</p>
-    <input type="text" name="callback_url" placeholder="http://localhost:7000/api/mcp/oauth/callback?code=..." required>
+    <input type="text" name="callback_url" placeholder="{html.escape(_oauth_redirect_uri())}?code=..." required>
     <br><button type="submit">Connect</button>
   </form>
 </div></body></html>"""

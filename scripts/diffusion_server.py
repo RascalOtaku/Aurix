@@ -34,7 +34,10 @@ import torch
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from diffusion_config import MAX_IMAGES_PER_REQUEST, cors_origins  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("diffusion_server")
@@ -52,13 +55,14 @@ async def lifespan(application):
 
 
 app = FastAPI(title="Diffusion Server", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# Only AURIX's own pages may call this from a browser (was every origin). See diffusion_config.
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
 class ImageRequest(BaseModel):
     model: str = ""
     prompt: str
-    n: int = 1
+    n: int = Field(1, ge=1, le=MAX_IMAGES_PER_REQUEST)  # unbounded before: one call could queue any number of images
     size: str = "1024x1024"
     quality: str = "medium"
     response_format: str = "b64_json"
