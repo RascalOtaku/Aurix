@@ -1,0 +1,69 @@
+# Patch 58 - weekly summary lists EVERY upgrade title from the week
+# unbounded + "1 upgrades applied" (2026-12-28 06:59 upgrade)
+#
+# WHAT: cap machine_section()'s upgrade-title list at the latest 5
+# titles with a "+N earlier" tail (same pattern waiting_section
+# already uses: [:4] + "..."), and singularize the count labels
+# ("1 upgrade applied", "1 version", ...). Test updated + a cap test
+# added (9 titles -> latest shown, earliest dropped, "+4 earlier").
+#
+# CAUSE: the Dec 28 upgrade appends every upgrade_applied title in
+# the 7-day window and joins them all (each up to 80 chars). At the
+# observed self-upgrade rate (5-6/day; 5 new commits in this audit
+# window alone) a real week is ~35-42 titles - a multi-thousand-char
+# wall that buries the four-question summary and can push the whole
+# message past Telegram's length limit, risking a failed/truncated
+# weekly send. The committed test also asserts the ungrammatical
+# "1 upgrades applied" the code emits.
+#
+# SEVERITY: LOW (display/delivery robustness; counts themselves are
+# correct, no data or security impact).
+#
+# TESTS: verified locally against the exact 7070 files (gate read):
+# patch applies clean (patch -p1 --dry-run + apply), fixed test file
+# 2 passed (unittest; weekly.py truncated at the gate's 200-line cap
+# for the local run - machine_section and its deps are above it).
+# Lane should run tests/test_upgrade_weekly_titles.py after applying.
+# Not applied, not pushed - GitHub push needs owner tap like 35-57.
+--- orig/src/foundation/weekly.py
++++ fixed/src/foundation/weekly.py
+@@ -169,9 +169,13 @@
+         return "The audit trail is not available."
+     if not cnt:
+         return "No recorded changes this week."
+-    msg = "This week: " + ", ".join(f"{cnt[v]} {v}" for v in want.values() if cnt.get(v)) + " (event counts from the audit trail, not outcomes)."
++    singular = {"versions": "version", "upgrades applied": "upgrade applied", "upgrades discarded": "upgrade discarded",
++                "findings verified": "finding verified", "items added for you": "item added for you", "items you closed": "item you closed"}
++    msg = "This week: " + ", ".join(f"{cnt[v]} {singular[v] if cnt[v] == 1 else v}" for v in want.values() if cnt.get(v)) + " (event counts from the audit trail, not outcomes)."
+     if upgrades:
+-        msg += "\nUpgrades: " + "; ".join(html.escape(u[:80]) for u in upgrades) + "."
++        shown = upgrades[-5:]                      # a week of self-upgrades is ~35-42 titles; listing them all buries the summary (and can push it past Telegram limits)
++        more = f"; +{len(upgrades) - len(shown)} earlier" if len(upgrades) > len(shown) else ""
++        msg += "\nUpgrades: " + "; ".join(html.escape(u[:80]) for u in shown) + more + "."
+     return msg
+ 
+ 
+--- orig/tests/test_upgrade_weekly_titles.py
++++ fixed/tests/test_upgrade_weekly_titles.py
+@@ -21,5 +21,20 @@
+                 encoding="utf-8"
+             )
+             out = machine_section(time.time())
+-            self.assertIn("1 upgrades applied", out)
++            self.assertIn("1 upgrade applied", out)
+             self.assertIn("divide: refuse a zero divisor", out)
++
++    def test_upgrade_titles_capped(self):
++        with TemporaryDirectory() as d, mock.patch.dict(os.environ, {"AURIX_PROJECT_ROOT": d}):
++            audit_file = Path(d) / "data" / "audit.jsonl"
++            audit_file.parent.mkdir(parents=True)
++            ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 100))
++            audit_file.write_text(
++                "".join(json.dumps({"event": "upgrade_applied", "ts": ts, "title": f"upgrade {i}"}) + "\n" for i in range(9)),
++                encoding="utf-8"
++            )
++            out = machine_section(time.time())
++            self.assertIn("9 upgrades applied", out)
++            self.assertIn("upgrade 8", out)
++            self.assertNotIn("upgrade 0", out)
++            self.assertIn("+4 earlier", out)
