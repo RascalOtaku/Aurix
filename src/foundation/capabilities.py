@@ -465,6 +465,35 @@ PACKS: List[DomainPack] = [
         ("self-contained diagram file written", "every modelled node and edge is present"),
         standing_ok=True, skills=("archify",)),
     DomainPack(
+        "hearthwild", "Hearthwild game work: fixes and detail passes, staged for UE-01 (src/foundation/hearthwild.py)",
+        (r"\bhearthwild\b",),
+        ("read_file", "write_file", "bash"),
+        ("Hearthwild is the owner's own game; the owner makes every design call. Proposals in the notes are not decisions.",
+         "Claude UE-01 is the build lead and the only one who imports into the Unreal project; AURIX's work waits in staging for it.",
+         "Only original work or assets whose licence allows it; record the source and licence of anything not made from scratch."),
+        (PackStep("Read the Hearthwild notes",
+                  "Read HEARTHWILD_NOTES.md in your workspace from top to bottom: the art style, the characters, where files live, "
+                  "and what UE-01 accepted or turned down before. Write down which rules apply to this job.",
+                  ("read_file",), "the rules that apply to this job are listed"),
+         PackStep("Do the work in the workspace",
+                  "Make or fix the files the job needs, in your workspace only, and put each finished file under deliver/ in the "
+                  "folder layout the project uses (Content/...). Match the style notes; when a detail is not settled in the notes, "
+                  "pick the choice the notes lean toward and say so.",
+                  ("write_file", "bash"), "the finished files are under deliver/"),
+         PackStep("Check it against the notes",
+                  "Go through the rules you listed and check each file against them (palette, scale, budgets, naming). Fix what fails.",
+                  ("read_file", "bash"), "every listed rule checked"),
+         PackStep("Write the hand-off for UE-01",
+                  "Write HANDOFF.md: what changed, where each file goes in the project, how to import or apply it, what to look at "
+                  "in Model Garden or in play, and what you were unsure about. Add LEARNED.md with anything the next job should know.",
+                  ("write_file",), "HANDOFF.md written")),
+        ("finished files under deliver/", "HANDOFF.md written for UE-01"),
+        ("Never open, edit, build or run the Unreal project, the editor or the gift build: UE-01 reviews and imports.",
+         "Never publish, upload or send any Hearthwild file anywhere; AURIX ships to staging only."),
+        __import__("src.foundation.hearthwild", fromlist=["PROHIBITED_PATTERNS"]).PROHIBITED_PATTERNS
+        + (r"(curl|wget).*(\s-T\s|--upload-file|\s-F\s|--data)",),
+        240),
+    DomainPack(
         "self_improve", "AURIX self-improvement",
         (r"self[- ]?improv", r"improve (yourself|aurix)", r"fix (yourself|itself)", r"upgrade (aurix|yourself)"),
         ("bash", "write_file", "read_file", "claude-fallback"),

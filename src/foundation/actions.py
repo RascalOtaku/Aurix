@@ -125,6 +125,20 @@ def run_action(name: str, arg: str = "") -> Dict[str, Any]:
             return {"ok": True, "message": _plain(money.set_status(ident, status))}
         if name == "upg_add":
             return {"ok": True, "message": _plain(upgrades.add_idea(arg))}
+        if name == "hw_request":                                       # the Hearthwild card: the listener picks it up within a minute
+            from src.foundation import hearthwild
+            try:
+                n = hearthwild.queue_web_request(arg)["queued"]
+            except ValueError as ex:
+                return {"ok": False, "message": str(ex)}
+            return {"ok": True, "message": f"Sent to AURIX ({n} waiting). It replies in Telegram within a minute or so."}
+        if name in ("hw_accept", "hw_reject", "hw_changes"):           # arg: "<job id> <why>"
+            from src.foundation import hearthwild
+            job_id, _, why = (arg or "").strip().partition(" ")
+            job = hearthwild.get(job_id)
+            if job is None:
+                return {"ok": False, "message": "no such Hearthwild job"}
+            return {"ok": True, "message": _plain(hearthwild.record_verdict(job, name[3:], why, by="owner (web)"))}
         if name == "upg_on":
             return {"ok": True, "message": _plain(upgrades.set_config(True, int(arg) if arg.isdigit() else 3))}
         if name == "upg_off":
@@ -179,7 +193,7 @@ ACTION_NAMES = ("fix_yes", "fix_no", "fix_undo", "lesson_approve", "lesson_deny"
                 "teacher_off", "games_refresh", "ack", "evals_plan", "evals_all", "teach", "repo_add", "repo_yes", "repo_no", "mem_yes", "mem_no", "mem_forget", "mem_pin", "mem_unpin", "mem_add", "mem_unforget",
                 "upg_yes", "upg_no", "upg_undo", "upg_add", "upg_on", "upg_off", "upg_now", "money_set", "gp_arm", "gp_disarm", "gp_unpair", "gp_pair", "shard_pause", "shard_resume", "night_now",
                 "freelance_yes", "freelance_no", "fab_yes", "fab_no", "content_yes", "content_no", "learn_yes", "learn_no", "approve_skill", "deny_skill",
-                "land_yes", "land_no", "evolve_yes", "evolve_no")
+                "land_yes", "land_no", "evolve_yes", "evolve_no", "hw_request", "hw_accept", "hw_reject", "hw_changes")
 
 
 def decisions() -> List[Dict[str, Any]]:
