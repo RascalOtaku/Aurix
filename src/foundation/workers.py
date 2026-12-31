@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
 import time
 import urllib.error
@@ -61,6 +62,9 @@ PURPOSES: Dict[str, Dict[str, object]] = {
 EXECUTORS = (("openhands", "OpenHands coding agent (sandboxed mission executor)"),
              ("openclaw", "OpenClaw agent runtime (sandboxed mission executor)"))
 DEFAULT_TIMEOUT_S = 600
+OLLAMA_DEFAULT_CTX = 4096         # Ollama's default window; a longer prompt is cut without an error, so a code edit is made against a file the model never saw
+CODE_CTX_MAX = int(os.environ.get("AURIX_CODE_CTX_MAX", "") or 16384)
+CODE_REPLY_TOKENS = 2048          # room kept for the reply (small edits + one test)
 
 
 @dataclass
@@ -381,6 +385,11 @@ def _call_cloud(w: Worker, system: str, prompt: str, max_tokens: int, json_mode:
         return "", "reply had no message content"
 
 
+def _code_ctx(chars: int) -> int:
+    """The window a code edit of this many characters needs, in tokens (about 3.5 characters each for source code), in steps of 2048."""
+    return -(-(int(chars / 3.5) + CODE_REPLY_TOKENS) // 2048) * 2048
+
+
 def ask(purpose: str, system: str, prompt: str, *, data_class: str = "private", max_tokens: int = 1500,
         json_mode: Optional[bool] = None, timeout: float = DEFAULT_TIMEOUT_S, workers: Optional[List[Worker]] = None,
         post: Poster = _ollama_post, cloud_internal: Optional[bool] = None,
@@ -414,6 +423,12 @@ def ask(purpose: str, system: str, prompt: str, *, data_class: str = "private", 
                 body = {"model": w.model, "stream": False,
                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
                         "options": {"num_predict": int(max_tokens)}}
+                need = _code_ctx(len(system) + len(prompt)) if purpose == "code_edit" else 0
+                if need > CODE_CTX_MAX:
+                    tried.append(f"{w.id}: the file is too long for the local model (needs about {need} tokens, limit {CODE_CTX_MAX})")
+                    continue
+                if need > OLLAMA_DEFAULT_CTX:
+                    body["options"]["num_ctx"] = need
                 if json_mode:
                     body["format"] = "json"                              # grammar-constrained: the reply is valid JSON by construction
                 status, data = post(_ollama_root(w.base_url) + "/api/chat", body, timeout)

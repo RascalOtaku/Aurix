@@ -47,6 +47,10 @@ MAX_NEW_FILE_BYTES = 40000
 MAX_PENDING = 2
 MIN_GAP_SECONDS = 3 * 3600
 APPROVAL_TTL_HOURS = 24
+PICKUP_NOTE_SECONDS = 45 * 60                 # a deploy may take 25 min; after this long without a result, say the server has not picked it up
+PICKUP_GIVE_UP_SECONDS = (APPROVAL_TTL_HOURS + 1) * 3600      # the signed approval is refused after 24 h, so nothing can still be applied by then
+IDEA_MAX_TRIES = 3                            # an idea that never works is set aside instead of holding up everything behind it
+MAX_ATTEMPTS = 200
 SUITE_TIMEOUT = 900
 ALLOW_PREFIXES = ("src/foundation/", "static/command.html")
 NEW_TEST_RX = re.compile(r"^tests/test_upgrade_[a-z0-9_]{3,40}\.py$")
@@ -116,6 +120,47 @@ def _sha(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+# why an upgrade stopped
+# ---------------------------------------------------------------------------------------------------------------------------------
+
+def attempts() -> List[dict]:
+    """Every attempt that stopped, oldest first: [{at, item, stage, why, id?}]. A stage and a reason, never code."""
+    return _read(_data() / "attempts.json", [])
+
+
+def _stop(item: dict, stage: str, why: str, event: Optional[str] = None, prefix: str = "", uid: Optional[str] = None,
+          counts: bool = True, final: bool = False) -> Tuple[None, str]:
+    """The one way an attempt ends without an upgrade: the reason is kept, audited, and counted against an owner idea. `counts=False` is for
+    outages (the model or the sandbox is down), which are not the idea's fault; `final` is for a reason that trying again cannot change."""
+    row = {"at": time.time(), "item": str(item.get("id", "?"))[:120], "stage": stage, "why": (prefix + (why or "no reason given"))[:300]}
+    if uid:
+        row["id"] = uid
+    _atomic(_data() / "attempts.json", (attempts() + [row])[-MAX_ATTEMPTS:])
+    if event:
+        audit.append(event, item=item.get("id", "?"), stage=stage, why=row["why"][:200])
+    if item.get("kind") == "idea" and (counts or final):
+        items = backlog()
+        for b in items:
+            if b["id"] == item["id"] and b["status"] == "open":
+                b["tries"], b["why"] = b.get("tries", 0) + 1, row["why"]
+                if final or b["tries"] >= IDEA_MAX_TRIES:
+                    b["status"] = "parked"
+        _atomic(_data() / "backlog.json", items)
+    return None, why
+
+
+def _stops_text() -> List[str]:
+    rows = attempts()
+    if not rows:
+        return []
+    by: Dict[str, int] = {}
+    for a in rows:
+        by[a["stage"]] = by.get(a["stage"], 0) + 1
+    out = [f"<b>Where upgrades stopped</b> (last {len(rows)}): " + " · ".join(f"{e(k)} {n}" for k, n in sorted(by.items(), key=lambda kv: -kv[1]))]
+    return out + [f"• {time.strftime('%b %d %H:%M', time.localtime(a['at']))} {e(a.get('id') or a['item'])}: {e(a['stage'])}, {e(a['why'][:160])}" for a in rows[-5:][::-1]]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 # config + budget
 # ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -159,6 +204,18 @@ def can_draft() -> Tuple[bool, str]:
     return True, ""
 
 
+def _next_draft_text(now: Optional[float] = None) -> str:
+    now = now or time.time()
+    ok, why = can_draft()
+    if not ok:
+        return why
+    waiting = len([p for p in all_proposals() if p["status"] == "review"])
+    if waiting >= MAX_PENDING:
+        return f"on hold until you answer one of the {waiting} upgrades waiting for you"
+    left = float(_read(_data() / "state.json", {}).get("last_attempt", 0)) + MIN_GAP_SECONDS - now
+    return "due now" if left <= 0 else f"in about {max(1, round(left / 60))} min"
+
+
 def status_text() -> str:
     c, u = config(), _usage()
     props = all_proposals()
@@ -169,6 +226,14 @@ def status_text() -> str:
         lines.append("ℹ️ No ANTHROPIC_API_KEY in the app's environment: drafting with the free local model instead of the frontier one.")
     lines.append(f"Waiting for your yes/no: {len(pend)} · applied so far: {len([p for p in props if p['status'] == 'applied'])} · backlog: {len([b for b in backlog() if b['status'] == 'open'])} ideas of yours")
     lines += [f"• <code>{p['id']}</code> {e(p['title'])}" for p in pend[:5]]
+    lines.append(f"Next draft: {e(_next_draft_text())}")
+    parked = [b for b in backlog() if b["status"] == "parked"]
+    if parked:
+        lines.append(f"Ideas set aside after they kept failing: {len(parked)}. Latest: “{e(parked[-1]['text'][:80])}” ({e(str(parked[-1].get('why', ''))[:120])})")
+    private = private_files()
+    if private:
+        lines.append(f"Never reviewed because the code mentions a credential file: {len(private)} module{'s' if len(private) != 1 else ''}")
+    lines += _stops_text()
     lines.append("<code>upgrade: &lt;idea&gt;</code> queues yours first · <code>upgrade now</code> · <code>upgrades on 3</code> / <code>upgrades off</code> · <code>yes|no u-xxxxxx</code> · <code>undo u-xxxxxx</code>")
     return "\n".join(lines)
 
@@ -208,15 +273,20 @@ def editable_files() -> List[str]:
     return out
 
 
+def private_files() -> List[str]:
+    """Editable modules whose own text may not be sent to a model (teacher.refuse_reason). Picking one could only waste a turn."""
+    return [f for f in editable_files() if teacher.refuse_reason((repo_root() / f).read_text(encoding="utf-8"))]
+
+
 def next_item(now: Optional[float] = None) -> Optional[dict]:
-    """Your ideas first; otherwise the module that has gone longest without a review."""
-    for b in backlog():
-        if b["status"] == "open":
-            return {"kind": "idea", "id": b["id"], "text": b["text"], "paths": _paths_in(b["text"])}
+    """Your ideas first (one that already failed goes behind a fresh one); otherwise the module that has gone longest without a review."""
+    for b in sorted((x for x in backlog() if x["status"] == "open"), key=lambda x: x.get("tries", 0)):
+        return {"kind": "idea", "id": b["id"], "text": b["text"], "paths": _paths_in(b["text"])}
     state = _read(_data() / "state.json", {})
     state.setdefault("reviewed", {})
     busy = {c["path"] for p in all_proposals() if p["status"] in ("review", "approved") for c in p.get("changes", [])}
-    pool = [f for f in editable_files() if f not in busy]
+    private = set(private_files())
+    pool = [f for f in editable_files() if f not in busy and f not in private]
     if not pool:
         return None
     path = sorted(pool, key=lambda f: state["reviewed"].get(f, 0))[0]
@@ -277,6 +347,8 @@ def build_changes(obj: Any, root: Optional[Path] = None) -> Tuple[Optional[List[
         seen.add(path)
         target = root / path
         exists = target.is_file()
+        if exists and NEW_TEST_RX.match(path):
+            return None, f"the test file name {path} is already taken"
         bad = check_path(path, exists)
         if bad:
             return None, bad
@@ -341,6 +413,8 @@ def _context(item: dict) -> Tuple[str, Optional[str]]:
             continue
         text = f.read_text(encoding="utf-8")
         why = teacher.refuse_reason(text)
+        if why and p.startswith("tests/"):
+            continue                                        # only context: leave that file out, it is not a reason to skip the module
         if why:
             return "", f"{p} mentions {why.split('(')[-1].strip(')')}"
         red, _ = teacher.redact(text)
@@ -525,13 +599,12 @@ def draft(item: dict, post: Post = teacher.default_post, run: Optional[Callable]
         _atomic(_data() / "state.json", state)
     user_text, refused = _context(item)
     if refused:
-        return None, f"not sent: {refused}"
+        return _stop(item, "choosing", f"not sent: {refused}", "upgrade_skipped", final=True)
     meta: Dict[str, str] = {}
     text, err = _call_engineer(user_text, post, meta=meta)
     _record_usage(len(user_text), len(text or ""), text is not None)            # a call that never got an answer does not use up the day's budget
     if text is None:
-        audit.append("upgrade_draft_failed", item=item["id"], why=err[:80])
-        return None, err
+        return _stop(item, "drafting", err, "upgrade_draft_failed", counts="too long for the local model" in err)     # anything else is an outage
     model_used = _model_label(meta.get("source"))
     audit.append("upgrade_called", item=item["id"], model=model_used, in_chars=len(user_text), out_chars=len(text))
     from src.foundation.planner import extract_json
@@ -540,7 +613,7 @@ def draft(item: dict, post: Post = teacher.default_post, run: Optional[Callable]
     if changes is None:
         if why == "nothing worth changing":
             _close_item(item)
-            return None, why
+            return _stop(item, "drafting", why, "upgrade_skipped")
         return _repair_or_drop(item, user_text, text, why, post, run, now, model_used)
     return _test_and_file(item, obj, changes, run, now, user_text, text, post, repaired=False, model_used=model_used)
 
@@ -555,7 +628,7 @@ def _model_label(source: Optional[str]) -> str:
 # 67 rejected drafts were thrown away, most for fixable format problems).
 REPAIRABLE = ("the reply was not the JSON I asked for", "a file entry had no path", "appears twice", "a malformed edit",
               "an edit's `find` text matched", "the edit changes nothing", "does not parse", "it did not include a new test file",
-              "existing files may only be changed with `edits`", "a new file needs `content`")
+              "existing files may only be changed with `edits`", "a new file needs `content`", "is already taken")
 REPAIR_MAX_TRIES = 2
 
 
@@ -570,6 +643,8 @@ def repair_hint(why: str) -> str:
         tip = " Pick a SHORTER, more distinctive `find` snippet, copied character for character from the file, that occurs exactly once."
     elif "new test file" in why:
         tip = " Add a new file tests/test_upgrade_<short_name>.py with a unittest that fails without your change."
+    elif "already taken" in why:
+        tip = " Keep that file as it is and give your new test a different name: tests/test_upgrade_<other_name>.py."
     elif "not the JSON" in why:
         tip = " Output one valid JSON object and nothing else (no prose, no code fences)."
     elif "does not parse" in why:
@@ -582,8 +657,7 @@ def _repair_or_drop(item, user_text, text, why, post, run, now, model_used):
     """The reply did not validate: up to REPAIR_MAX_TRIES focused rounds for a fixable FORMAT problem; safety and judgement
     rejections are dropped at once."""
     if not is_repairable(why):
-        audit.append("upgrade_discarded", item=item["id"], why=why[:80])
-        return None, why
+        return _stop(item, "checks", why, "upgrade_discarded")
     for _ in range(REPAIR_MAX_TRIES):
         meta: Dict[str, str] = {}
         reply, err = _call_engineer(user_text, post, [{"role": "assistant", "content": text[:6000]},
@@ -600,8 +674,7 @@ def _repair_or_drop(item, user_text, text, why, post, run, now, model_used):
         if not is_repairable(why):                                              # the "fix" introduced a safety problem: stop
             break
         text = reply
-    audit.append("upgrade_discarded", item=item["id"], why=why[:80])
-    return None, why
+    return _stop(item, "checks", why, "upgrade_discarded")
 
 
 def _test_and_file(item, obj, changes, run, now, user_text, text, post, repaired, model_used):
@@ -621,8 +694,7 @@ def _test_and_file(item, obj, changes, run, now, user_text, text, post, repaired
                 model_used = _model_label(meta.get("source"))
                 ok, why, summary = judge(sandbox_suite(changes, run))
     if not ok:
-        audit.append("upgrade_discarded", item=item["id"], why=why[:80])
-        return None, why
+        return _stop(item, "testing", why, "upgrade_discarded", counts=bool(summary))       # no summary = the sandbox itself was down
     p = {"id": "u-" + secrets.token_hex(3), "title": re.sub(r"\s+", " ", str(obj.get("title") or "upgrade"))[:80], "why": re.sub(r"\s+", " ", str(obj.get("why") or ""))[:500],
          "risk": "medium" if str(obj.get("risk", "")).lower() == "medium" or len([c for c in changes if not c["is_new"]]) > 2 else "low",
          "item": {"kind": item["kind"], "id": item["id"]}, "status": "review", "created": now, "verify": summary, "model": model_used,
@@ -673,7 +745,7 @@ def draft_with_openhands(item: dict, run: Optional[Callable] = None, now: Option
         return None, why
     ready, why = _openhands_ready()
     if not ready:
-        return None, f"OpenHands unavailable: {why}"
+        return _stop(item, "drafting", f"OpenHands unavailable: {why}", counts=False)
     paths = item.get("paths") or []
     if len(paths) != 1:
         return None, "OpenHands drafting only handles one file at a time right now"
@@ -709,12 +781,11 @@ def draft_with_openhands(item: dict, run: Optional[Callable] = None, now: Option
         res = (run or sandbox.run)(ws_id, "bash", oh.command(task_path, max_iterations=OPENHANDS_MAX_ITERATIONS), OPENHANDS_TIMEOUT)
     except sandbox.SandboxUnavailable as ex:
         _rmtree(ws_dir)
-        return None, f"sandbox unavailable: {ex}"
+        return _stop(item, "drafting", f"sandbox unavailable: {ex}", counts=False)
     outcome = oh.interpret(oh.parse_result(res.get("output") or res.get("stdout") or res.get("error", "")), res.get("exit_code"))
     if outcome["state"] != "done":
-        audit.append("upgrade_draft_failed", item=item["id"], why=("openhands: " + outcome["text"])[:80])
         _rmtree(ws_dir)
-        return None, outcome["text"]
+        return _stop(item, "drafting", outcome["text"], "upgrade_draft_failed", prefix="openhands: ")
 
     new_text = target.read_text(encoding="utf-8") if target.is_file() else old_text
     new_test_files = sorted(p for p in ws_dir.glob("tests/test_upgrade_*.py") if p.is_file())
@@ -723,7 +794,7 @@ def draft_with_openhands(item: dict, run: Optional[Callable] = None, now: Option
         if item["kind"] == "idea":
             _close_item(item)
         _rmtree(ws_dir)
-        return None, "nothing worth changing"
+        return _stop(item, "drafting", "nothing worth changing", "upgrade_skipped", prefix="openhands: ")
     files_obj: List[dict] = []
     if new_text != old_text:
         files_obj.append({"path": path, "edits": [{"find": old_text, "replace": new_text}]})
@@ -732,18 +803,15 @@ def draft_with_openhands(item: dict, run: Optional[Callable] = None, now: Option
         files_obj.append({"path": rel, "content": tf.read_text(encoding="utf-8")})
     _rmtree(ws_dir)
     if not files_obj or not new_test_files:
-        audit.append("upgrade_discarded", item=item["id"], why="openhands: did not include a new test file"[:80])
-        return None, "OpenHands did not include a new test file"
+        return _stop(item, "checks", "OpenHands did not include a new test file", "upgrade_discarded")
     obj = {"title": re.sub(r"\s+", " ", outcome["text"])[:80] or f"Improve {path}",
            "why": re.sub(r"\s+", " ", outcome["text"])[:500], "risk": "low", "files": files_obj}
     changes, why2 = build_changes(obj, root)
     if changes is None:
-        audit.append("upgrade_discarded", item=item["id"], why=("openhands: " + why2)[:80])
-        return None, why2
+        return _stop(item, "checks", why2, "upgrade_discarded", prefix="openhands: ")
     ok2, why3, summary = judge(sandbox_suite(changes, run))
     if not ok2:
-        audit.append("upgrade_discarded", item=item["id"], why=("openhands: " + why3)[:80])
-        return None, why3
+        return _stop(item, "testing", why3, "upgrade_discarded", prefix="openhands: ", counts=bool(summary))
     model_label = "OpenHands (sandboxed coding agent)"
     p = {"id": "u-" + secrets.token_hex(3), "title": obj["title"], "why": obj["why"],
          "risk": "medium" if len([c for c in changes if not c["is_new"]]) > 2 else "low",
@@ -805,12 +873,44 @@ def _signed(p: dict, kind: str, now: float) -> dict:
     return item
 
 
+def _moved(p: dict) -> Optional[str]:
+    """The first file that is no longer what this proposal was made against. The server refuses to apply over such a file, so it can never go live."""
+    root = repo_root()
+    if not (root / "src" / "foundation").is_dir():
+        return None
+    for c in p.get("changes", []):
+        f = root / c["path"]
+        cur = f.read_text(encoding="utf-8") if f.is_file() else None
+        if (cur is not None) if c["is_new"] else (cur is None or (_sha(cur) if cur else "") != c["sha_old"]):
+            return c["path"]
+    return None
+
+
+def _retire(p: dict, path: str) -> str:
+    """Close a proposal that can no longer be applied, and put an owner idea back in the line."""
+    p["status"] = "stale"
+    save(p)
+    item = p.get("item") or {}
+    if item.get("kind") == "idea":
+        items = backlog()
+        for b in items:
+            if b["id"] == item.get("id") and b["status"] == "done":
+                b["status"] = "open"
+        _atomic(_data() / "backlog.json", items)
+    _stop({"id": item.get("id", "?")}, "waiting for you", f"{path} changed after this was drafted, so it could no longer be applied", "upgrade_stale", uid=p["id"])
+    return (f"🗂️ Upgrade <code>{p['id']}</code> ({e(p['title'])}) is out of date: <code>{e(path)}</code> changed after I drafted it. "
+            + ("Your idea is back in the line for a fresh draft." if item.get("kind") == "idea" else "I closed it so it does not hold up the next one."))
+
+
 def approve(uid: str, now: Optional[float] = None) -> str:
     p = load(uid)
     if p is None:
         return f"No upgrade {e(uid)}."
     if p["status"] != "review":
         return f"Upgrade {uid} is {p['status']}; nothing to approve."
+    moved = _moved(p)
+    if moved:
+        return _retire(p, moved)
     now = now or time.time()
     try:
         _signed(p, "upgrade", now)
@@ -831,6 +931,7 @@ def decline(uid: str, now: Optional[float] = None) -> str:
     p["status"], p["decided"] = "declined", now or time.time()
     save(p)
     audit.append("upgrade_declined", id=uid)
+    _stop({"id": (p.get("item") or {}).get("id", "?")}, "your answer", "you said no", uid=uid)
     return f"Rejected <code>{uid}</code> ({e(p['title'])}). I will not propose that exact change again."
 
 
@@ -870,7 +971,11 @@ def _run_once(post, run, now, notify_no_result):
     item = next_item(now)
     if item is None:
         return "Nothing to work on right now."
-    p, why = draft(item, post, run, now)
+    try:
+        p, why = draft(item, post, run, now)
+    except Exception as ex:                                                     # noqa: BLE001 - keep which item it was, then let run_once report it
+        _stop(item, "drafting", f"the draft crashed ({type(ex).__name__}: {ex})")
+        raise
     st = _read(_data() / "state.json", {})
     st["last_attempt"] = now or time.time()
     if not p and why.startswith(("the API", "network error")):                  # tell the owner ONCE a day when the lane cannot reach the model, with what to do
@@ -883,7 +988,9 @@ def _run_once(post, run, now, notify_no_result):
         _atomic(_data() / "outbox.json", (_read(_data() / "outbox.json", []) + [p["id"]]))
         return f"Drafted {p['id']}: {p['title']}"
     if item["kind"] == "idea" or notify_no_result:
-        _atomic(_data() / "outbox.json", (_read(_data() / "outbox.json", []) + [f"note:🛠️ No upgrade came out of “{e(str(item.get('text', ''))[:80])}”: {e(why[:200])}"]))
+        parked = any(b["id"] == item["id"] and b["status"] == "parked" for b in backlog())
+        tail = " I set it aside so the next ones can go ahead; send it again, smaller or worded differently, to retry." if parked else ""
+        _atomic(_data() / "outbox.json", (_read(_data() / "outbox.json", []) + [f"note:🛠️ No upgrade came out of “{e(str(item.get('text', ''))[:80])}”: {e(why[:200])}{'.' if tail else ''}{tail}"]))
     return f"No upgrade this time ({why})."
 
 
@@ -932,10 +1039,24 @@ def tick(now: Optional[float] = None, background: bool = True) -> List[str]:
         _atomic(_data() / "outbox.json", [])
     rd = upgrades_dir() / "results"
     for p in all_proposals():
+        if p["status"] == "review":
+            moved = _moved(p)
+            if moved:
+                msgs.append(_retire(p, moved))
+            continue
         if p["status"] not in ("approved", "applied"):
             continue
         undo_res = _read(rd / f"undo-{p['id']}.json", None) if p["status"] == "applied" else None
         res = _read(rd / f"{p['id']}.json", None) if p["status"] == "approved" else undo_res
+        if not res and p["status"] == "approved":
+            waited = now - float(p.get("decided") or now)
+            if waited >= PICKUP_GIVE_UP_SECONDS:
+                res = {"status": "never picked up", "detail": "the server did not apply it before your approval ran out (24 h). Its upgrade agent runs from cron every minute; see logs/upgrade.log there"}
+            elif waited >= PICKUP_NOTE_SECONDS and not p.get("pickup_note"):
+                p["pickup_note"] = now
+                save(p)
+                msgs.append(f"⏳ You approved <code>{p['id']}</code> ({e(p['title'])}) {round(waited / 60)} min ago, but the server has not picked it up. Its upgrade agent "
+                            "(<code>scripts/aurix_upgrade_agent.py cycle</code>, from cron) may be stopped or paused.")
         if not res:
             continue
         if p["status"] == "approved":
@@ -946,6 +1067,7 @@ def tick(now: Optional[float] = None, background: bool = True) -> List[str]:
             else:
                 p["status"], p["result"] = "failed", res
                 audit.append("upgrade_failed", id=p["id"], status=str(res.get("status"))[:30])
+                _stop({"id": (p.get("item") or {}).get("id", "?")}, "applying", f"{res.get('status')}: {res.get('detail', '')}", uid=p["id"])
                 msgs.append(f"⚠️ <b>Upgrade not applied:</b> {e(p['title'])} <code>{p['id']}</code> - {e(str(res.get('status')))}: {e(str(res.get('detail', ''))[:300])}\nThe old code is untouched or was restored.")
             save(p)
         elif undo_res and p.get("undone") is None:
@@ -971,7 +1093,7 @@ def panel() -> Dict[str, Any]:
     c, u = config(), _usage()
     props = all_proposals()[-8:][::-1]
     return {"enabled": bool(c["enabled"] and c["daily_drafts"]), "daily": c["daily_drafts"], "used": u["drafts"], "key": c["key_present"], "model": c["model"],
-            "backlog": len([b for b in backlog() if b["status"] == "open"]),
+            "backlog": len([b for b in backlog() if b["status"] == "open"]), "next": _next_draft_text(), "stops": attempts()[-8:][::-1],
             "items": [{"id": p["id"], "title": p["title"], "status": p["status"], "why": p.get("why", ""), "risk": p.get("risk", ""),
                        "files": [{"path": x["path"], "lines": x["lines"], "diff": x["diff"][:6000]} for x in p["changes"]] if p["status"] in ("review", "approved") else [],
                        "tests": (p.get("verify") or {}).get("after_ran")} for p in props]}

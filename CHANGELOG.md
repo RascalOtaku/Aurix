@@ -63,6 +63,20 @@ in `pyproject.toml` and `package.json`.
   Settings integration type (plus URL encoding and the unknown-type no-op).
 
 ### Fixed
+- **Upgrade lane: good upgrades no longer get stuck behind bad ones, and every stop has a reason.** `upgrades` now shows where upgrades
+  stopped (stage and reason), when the next draft is due, and what holds it up. The safety rules (protected files, signed approvals, the
+  required test, size limits, two waiting at most, rollback) are unchanged.
+  - An idea that kept failing was retried for ever and blocked everything behind it. It is set aside after 3 tries, with the reason;
+    a model or sandbox outage does not count as a try.
+  - Modules that may not be sent to a model used up a turn each and left no trace. They are no longer picked, and when only a module's
+    test file is private, that file is left out instead of the whole module.
+  - A test file name that was already taken threw the draft away. It now gets a repair round with a different name.
+  - A waiting proposal whose file changed afterwards could never be applied but still held one of the two places. It is closed, and an
+    owner idea goes back in the line.
+  - An approval the server never picked up stayed "approved" for ever. It is reported after 45 minutes and closed after 25 hours.
+  - A deploy cut off by a restart left the new code on disk and blamed an edit. The host agent restores the originals and starts over.
+  - Long files were silently cut to Ollama's default 4096-token window, so the local model edited code it could not see. Code edits now ask for
+    a window that fits (up to `AURIX_CODE_CTX_MAX`, default 16384) or say the file is too long.
 - Telegram messages that failed while Telegram or the internet was down were written to `data/unsent_reports/` and never
   sent: an overnight outage swallowed even emergencies. They are now redelivered when Telegram is reachable again, marked
   "Delayed from ...", through the outbox (quiet hours still apply; emergencies go straight through). Sends now wait out a

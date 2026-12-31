@@ -130,6 +130,26 @@ def _restore(backup_dir: Path, files: List[dict]) -> None:
             shutil.copy2(b, target)
 
 
+def recover_interrupted(item: dict) -> None:
+    """An earlier run of this same signed approval was cut off (power, a restart) after it wrote the new files and before the deploy ended. Put the
+    originals back from its backup, so the approval starts over from the code it was made against. Only a file that holds EXACTLY what the approval
+    wrote is touched: anything else is someone's own edit and stays."""
+    bdir = ROOT / "backups" / item["id"]
+    if item.get("kind") != "upgrade" or not (bdir / "meta.json").is_file():
+        return
+    ours = []
+    for f in item.get("files") or []:
+        rel, was_new = str(f.get("path", "")), not f.get("sha_old")
+        target, backup = SOURCE / rel, bdir / rel
+        if path_problem(rel, not was_new) or not target.is_file() or sha(target.read_text(encoding="utf-8")) != f.get("sha_new"):
+            continue
+        if was_new or (backup.is_file() and sha(backup.read_text(encoding="utf-8")) == f["sha_old"]):
+            ours.append({"path": rel, "was_new": was_new})
+    if ours:
+        print(now_iso(), "upgrade:", item["id"], "was interrupted earlier; put", len(ours), "original file(s) back first", flush=True)
+        _restore(bdir, ours)
+
+
 def apply_upgrade(item: dict, payload: Dict[str, str]) -> Dict[str, Any]:
     uid = item["id"]
     files = item.get("files") or []
@@ -219,6 +239,11 @@ def process_approved(key: Optional[bytes]) -> List[Dict[str, Any]]:
             continue
         if not hmac.compare_digest(str(item.get("sig", "")), sign(key, item)):
             finish("refused", "bad signature: nothing was changed")
+            continue
+        try:
+            recover_interrupted(item)
+        except (OSError, ValueError) as ex:
+            finish("failed", f"an earlier run was interrupted and the original files could not be put back ({type(ex).__name__}); they are in {ROOT / 'backups' / uid}")
             continue
         try:
             if datetime.fromisoformat(item["expires"]) < datetime.now().astimezone():
