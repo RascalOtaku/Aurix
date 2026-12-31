@@ -108,6 +108,7 @@ GATED_TOOLS = frozenset({
     "vault_get", "vault_unlock",
     "download_model", "serve_model", "serve_preset",
     "stop_served_model", "adopt_served_model",
+    "desktop",                      # one action on AURIX's own virtual desktop (src/foundation/hands_brain.py)
 })
 
 # The model can name MCP-qualified twins of the legacy tools directly
