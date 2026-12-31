@@ -1,10 +1,13 @@
 """The host agent next to AURIX's desktop: signed channel, STOP, silence, one machine only, NOCA's controls, the egress proxy, preflight."""
 import base64
+import http.server
 import io
 import json
 import os
 import re
+import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -142,6 +145,35 @@ class NocaTests(unittest.TestCase):
         spec["components"]["schemas"][name] = {"properties": {"state_id": {}, "target": {}, "value": {}}, "required": ["value"]}
         f.spec = lambda: spec
         self.assertEqual(n.mismatches(), ["/keyboard/type: it does not take 'text'", "/keyboard/type: it also needs 'value'", "POST /mouse/scroll is missing"])
+
+
+class CertificateTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("openssl"), "openssl not installed")
+    def test_only_our_own_certificate_is_accepted_whatever_the_address(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("ours", "other"):
+                subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-days", "2", "-keyout", f"{d}/{n}.key", "-out", f"{d}/{n}.pem", "-subj", "/CN=aurix-hands",
+                                "-addext", "subjectAltName=DNS:aurix-hands", "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth"], check=True, capture_output=True)
+
+            class Hello(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"hi")
+
+                def log_message(self, *a):
+                    pass
+            server = http.server.HTTPServer(("127.0.0.1", 0), Hello)
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(f"{d}/ours.pem", f"{d}/ours.key")
+            server.socket = ctx.wrap_socket(server.socket, server_side=True)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            url = f"https://127.0.0.1:{server.server_port}/"
+            self.assertEqual(noca.https_transport(f"{d}/ours.pem")("GET", url, None, {}, 5), (200, b"hi"))
+            with self.assertRaises(OSError):
+                noca.https_transport(f"{d}/other.pem")("GET", url, None, {}, 5)
 
 
 class FakeDesktop:

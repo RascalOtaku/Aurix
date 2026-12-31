@@ -147,7 +147,6 @@ class Desktop:
             raise Refused("that is not a web address")
         self.as_user("/usr/local/bin/hands-open", url)
 
-
     def prepare(self, start: str) -> None:
         """Set out one practice task (vm/hands-start). Practice only: AURIX's model has no action for this."""
         if not re.fullmatch(r"(?:editor|files|blender|page:[a-z0-9-]{1,40})", start):

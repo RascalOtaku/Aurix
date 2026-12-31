@@ -10,8 +10,10 @@ from here as "stale": not done, look again. Stdlib only.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import re
+import socket
 import ssl
 import urllib.error
 import urllib.parse
@@ -19,6 +21,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 VERSION = "v0.0.2"
+CERT_NAME = "aurix-hands"
 # route -> (method, fields sent). Bodies marked * are not shown in the published guide; the check below is what vouches for them.
 ROUTES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "/accessibility/snapshot": ("post", ("scope", "view", "retain", "max_nodes", "max_depth")),
@@ -51,9 +54,22 @@ class Unsure(Exception):
     """No usable answer to a request that may already have been carried out."""
 
 
+class _Pinned(http.client.HTTPSConnection):
+    """The virtual machine's address can change between starts, so its certificate is checked by NAME (CERT_NAME) against our own CA file."""
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self.host, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=CERT_NAME)
+
+
+class _PinnedHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_Pinned, req, context=self._context)
+
+
 def https_transport(ca_file: str) -> Transport:
     ctx = ssl.create_default_context(cafile=ca_file)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _PinnedHandler(context=ctx))
 
     def send(method: str, url: str, body: Optional[bytes], headers: Dict[str, str], timeout: float) -> Tuple[int, bytes]:
         req = urllib.request.Request(url, data=body, method=method, headers=headers)

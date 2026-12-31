@@ -2,7 +2,7 @@
 # AURIX's own desktop: Ubuntu 24.04, Xfce on X11, a browser and Blender. Used once by `multipass launch` (hands_agent/README.md).
 # The person at this desktop is `hands`, who has no sudo and no password. `ubuntu` is only for setting it up from the host.
 package_update: true
-packages: [xfce4, xvfb, dbus-x11, at-spi2-core, python3-gi, gir1.2-atspi-2.0, imagemagick, mousepad, nftables, blender, xauth, curl]
+packages: [xfce4, xvfb, dbus-x11, at-spi2-core, python3-gi, gir1.2-atspi-2.0, imagemagick, mousepad, nftables, blender, xauth, curl, wmctrl, thunar, dbus-user-session, python3-venv, git, openssl]
 users:
   - default
   - {name: hands, shell: /bin/bash, lock_passwd: true}
@@ -11,7 +11,7 @@ write_files:
     content: |
       [Unit]
       Description=AURIX's desktop
-      After=network.target
+      After=network.target systemd-logind.service
       [Service]
       User=hands
       PAMName=login
@@ -28,13 +28,36 @@ write_files:
       Xvfb :1 -screen 0 1280x800x24 -nolisten tcp -auth "$HOME/.Xauthority" &
       for i in $(seq 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.2; done
       xset -display :1 s off 2>/dev/null
-      exec dbus-launch --exit-with-session startxfce4
+      # One session bus for everything this user runs: the controls find the windows through it.
+      export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+      for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.2; done
+      exec startxfce4
+  - path: /etc/systemd/system/hands-controls.service
+    content: |
+      # NVIDIA NOCA's COMPUTER controller only, from its source at the pinned version (hands_agent/README.md, step 3).
+      [Unit]
+      Description=The controls of AURIX's desktop
+      After=hands-desktop.service
+      Requires=hands-desktop.service
+      ConditionPathExists=/opt/noca/controllers
+      [Service]
+      User=hands
+      WorkingDirectory=/opt/noca/controllers
+      Environment=DISPLAY=:1 XAUTHORITY=/home/hands/.Xauthority PYTHONPATH=/opt/noca/controllers
+      Environment=NOCA_SERVICE_AUTH_TOKEN_FILE=/etc/hands/token NOCA_SERVICE_TLS_CERT_FILE=/etc/hands/cert.pem
+      Environment=NOCA_SERVICE_TLS_KEY_FILE=/etc/hands/key.pem NOCA_SERVICE_TLS_CA_FILE=/etc/hands/cert.pem NOCA_SERVICE_AUTH_PUBLIC_DOCS=false
+      ExecStart=/bin/bash -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus; exec /opt/noca/venv/bin/python -m computer_controller.run_server'
+      Restart=always
+      RestartSec=3
+      [Install]
+      WantedBy=multi-user.target
   - path: /usr/local/bin/hands-open
     permissions: "0755"
     content: |
       #!/bin/bash
       # Open one address in the desktop's browser, through the host's proxy: there is no other way out.
       case "$1" in http://*|https://*) ;; *) exit 2 ;; esac
+      export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
       gw=$(ip -4 route show default | awk '{print $3; exit}')
       setsid -f chromium --no-first-run --disable-sync --password-store=basic --force-renderer-accessibility \
         --disable-features=PasswordManagerOnboarding,AutofillServerCommunication --proxy-server="http://$gw:3128" --proxy-bypass-list="<-loopback>" \
@@ -43,4 +66,12 @@ runcmd:
   - snap install chromium
   - install -d -o hands -g hands /home/hands/inbox
   - su hands -c 'touch /home/hands/.Xauthority && xauth -f /home/hands/.Xauthority add :1 . $(openssl rand -hex 16)'
+  - loginctl enable-linger hands
+  - |
+    install -d -m 750 -g hands /etc/hands
+    openssl req -x509 -newkey rsa:3072 -noenc -sha256 -days 1095 -keyout /etc/hands/key.pem -out /etc/hands/cert.pem -subj /CN=aurix-hands \
+      -addext subjectAltName=DNS:aurix-hands -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth
+    openssl rand -hex 32 > /etc/hands/token
+    chgrp hands /etc/hands/*; chmod 640 /etc/hands/*
   - systemctl enable --now hands-desktop.service
+  - systemctl enable hands-controls.service

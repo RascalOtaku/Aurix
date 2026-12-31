@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets out one practice task for AURIX's hands: an empty ~/practice, the right windows, nothing else open.
 set -u
-export DISPLAY=:1
+export DISPLAY=:1 XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
 dir="$HOME/practice"; pages=/usr/local/share/hands-practice
 pkill -u "$(id -u)" -x mousepad; pkill -u "$(id -u)" -x blender; pkill -u "$(id -u)" -f chromium; pkill -u "$(id -u)" -x thunar
 sleep 0.5
@@ -13,6 +13,7 @@ case "$1" in
   blender) rm "$dir/answer.txt"; cd "$dir" && setsid -f blender --factory-startup -E CYCLES --python-expr "import bpy; s=bpy.context.scene; s.render.resolution_percentage=20; s.cycles.samples=4" >/dev/null 2>&1 ;;
   page:*) page="$pages/${1#page:}.html"; case "$1" in *[!a-z0-9:-]*) exit 2 ;; esac
     [ -f "$page" ] || exit 2
+    mkdir -p "$HOME/pages"; cp "$page" "$HOME/pages/page.html"; page="$HOME/pages/page.html"      # this browser may only read the home folder
     setsid -f chromium --no-first-run --password-store=basic --force-renderer-accessibility --window-position=0,0 --window-size=700,760 --app="file://$page" >/dev/null 2>&1
     sleep 3; editor; sleep 1.5
     command -v wmctrl >/dev/null && wmctrl -r Mousepad -e 0,710,0,560,760 ;;
