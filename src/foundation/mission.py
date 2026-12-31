@@ -73,6 +73,7 @@ class Step:
     evidence: str = ""
     executor: str = "agent"            # "agent" (chat agent loop) | "openhands" (coding agent in the sandbox)
                                         # | "openclaw" (OpenClaw workboard task in the sandbox, see openclaw.py)
+                                        # | "desktop" (AURIX's own virtual desktop, see hands_brain.py; never falls back)
 
 
 @dataclass
@@ -319,6 +320,10 @@ def render_proposal(m: MissionContract, limit: int = 3600) -> str:
     footer = f"\nReply <code>approve mission {m.id}</code> or <code>deny mission {m.id}</code>."
     objective = m.objective if len(m.objective) <= 600 else m.objective[:600] + "..."
     lines = [f"\U0001F4CB <b>Mission proposal</b> [{m.id}]", f"<b>Objective:</b> {e(objective)}", ""]
+    if "desktop" in m.allowed_tools:
+        from src.foundation import hands_policy
+        lines[2:2] = ["\U0001F590 <b>Works on:</b> AURIX's own virtual desktop (no accounts, no home network). Sites it may open: "
+                      + e(", ".join(hands_policy.hosts_in(m.objective)) or "none")]
     if m.steps:
         lines.append("<b>Plan</b>")
         lines += [f"{i}. {e(s.title)}" for i, s in enumerate(m.steps, 1)]

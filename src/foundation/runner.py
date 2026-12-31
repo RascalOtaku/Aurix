@@ -22,12 +22,16 @@ from typing import Awaitable, Callable, Dict, List, Optional
 from src.foundation import audit
 from src.foundation import capabilities as cap
 from src.foundation import forge
+from src.foundation import hands
+from src.foundation import hands_brain
+from src.foundation import hands_policy
 from src.foundation import mission as ms
 from src.foundation import openclaw as ocw
 from src.foundation import openhands as oh
 from src.foundation import sandbox
 from src.foundation import skills as skills_mod
 from src.foundation import teacher
+from src.foundation import vision
 
 RunAgent = Callable[[str], Awaitable[str]]
 Notify = Callable[[str], Awaitable[None]]
@@ -272,6 +276,30 @@ class MissionRunner:
                      exit_code=res.get("exit_code"))
         return outcome
 
+    async def _run_desktop(self, m: ms.MissionContract, index: int) -> Dict[str, str]:
+        """Run a step on AURIX's own virtual desktop (hands_brain.py). There is deliberately NO fallback: a step meant for that isolated
+        desktop must never turn into shell commands in the app container because the desktop happened to be off."""
+        step = m.steps[index]
+        if not hands.enabled():
+            return {"state": "blocked", "text": "AURIX's hands are off or not set up (docs/HANDS.md)"}
+        if not hands_brain.model():
+            return {"state": "blocked", "text": "no vision model is set for the hands (AURIX_HANDS_MODEL or AURIX_VISION_MODEL)"}
+        if not await asyncio.to_thread(hands.begin, m.id, hands_policy.hosts_in(m.objective), step.title + ": " + m.objective):
+            return {"state": "blocked", "text": "the desktop was stopped for this mission; start a new one"}
+        audit.append("desktop_started", mission=m.id, step=step.id)
+        await self._say(f"\U0001F590 [{m.id}] step {index + 1}: working on my own desktop. Watch live at /hands; `stop` halts it.")
+        try:
+            why = await asyncio.to_thread(hands.wait_ready, m.id)
+            outcome = {"state": "blocked", "text": why} if why else \
+                await hands_brain.run_step(m, step, ask=vision.ask_raw, store=self.store)
+        except asyncio.CancelledError:
+            hands.stop("the mission was cancelled")                  # STOP: switch the desktop off, don't just stop waiting
+            raise
+        finally:
+            await asyncio.to_thread(hands.end, m.id)
+        audit.append("desktop_finished", mission=m.id, step=step.id, state=outcome["state"])
+        return outcome
+
     async def _forged_skills_note(self, m: ms.MissionContract) -> str:
         """Prompt text for the owner-approved skills a SANDBOXED mission may call ('' if none / not applicable).
 
@@ -302,6 +330,8 @@ class MissionRunner:
             outcome = await self._run_openclaw(m, index)
             if outcome is not None:
                 return outcome
+        elif m.steps[index].executor == "desktop":
+            return await self._run_desktop(m, index)
         prompt = build_step_prompt(m, index, await self._step_extra(m, index))
         last = {"state": "unclear", "text": "no reply"}
         prev_reply = ""

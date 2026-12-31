@@ -53,6 +53,7 @@ from src.foundation import content
 from src.foundation import learning
 from src.foundation import subscriptions
 from src.foundation import gamepilot
+from src.foundation import hands
 from src.foundation import shards
 from src.foundation import memory as fmemory
 from src.foundation import experience
@@ -202,6 +203,9 @@ _PATTERNS = _ECON_PATTERNS + _FIELD_PATTERNS + _OPS_PATTERNS + [
     ("kuma", re.compile(r"^\s*/?(?:kuma|uptime(?:\s+kuma)?)\s*\??\s*$", re.I)),
     ("shard_pause", re.compile(r"^\s*/?pause\s+(all|(?!standing\b)[a-z][a-z_]{2,20})\s*$", re.I)),
     ("shard_resume", re.compile(r"^\s*/?resume\s+(all|(?!standing\b)[a-z][a-z_]{2,20})\s*$", re.I)),
+    ("hands_off", re.compile(r"^\s*/?hands\s+off\s*[.!]*\s*$", re.I)),
+    ("hands_on", re.compile(r"^\s*/?hands\s+on\s*[.!]*\s*$", re.I)),
+    ("hands_status", re.compile(r"^\s*/?hands\s*\??\s*$", re.I)),
     ("gp_pair", re.compile(r"^\s*/?pair\s+(\d{6})\s*$", re.I)),
     ("gp_arm", re.compile(r"^\s*/?arm(?:\s+(\d{1,2}))?\s*(?:min(?:utes)?)?\s*$", re.I)),
     ("gp_disarm", re.compile(r"^\s*/?disarm\s*$", re.I)),
@@ -995,6 +999,8 @@ class Foundation:
 
         if kind == "stop":
             ag.engage_stop(120)
+            desktop = hands.state()["mission"]
+            hands.stop("owner STOP")                                  # first of all: it latches and switches the desktop off
             ag.handle_command("deny", "all", resolver="stop")
             paused = self.standing.pause_all("owner STOP")
             m = self.store.stop_active("owner STOP")
@@ -1010,6 +1016,7 @@ class Foundation:
                          sandbox_processes_killed=killed)
             return ("⛔ <b>STOPPED.</b> " + (f"Mission [{m.id}] halted. " if m else "")
                     + (f"{killed} running sandbox process(es) killed. " if killed else "")
+                    + ("AURIX's desktop is being switched off. " if desktop else "")
                     + (f"Standing missions paused: {', '.join(paused)}. " if paused else "")
                     + "All pending approvals denied; nothing further will run for 2 minutes.")
 
@@ -1092,6 +1099,10 @@ class Foundation:
             return await asyncio.to_thread(shards.set_paused, arg, True)
         if kind == "shard_resume":
             return await asyncio.to_thread(shards.set_paused, arg, False)
+        if kind == "hands_status":
+            return await asyncio.to_thread(hands.status_text)
+        if kind in ("hands_on", "hands_off"):
+            return await asyncio.to_thread(hands.set_switch, kind == "hands_on")
         if kind == "gp_pair":
             return await asyncio.to_thread(gamepilot.confirm_pairing, arg)
         if kind == "gp_arm":

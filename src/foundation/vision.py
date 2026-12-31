@@ -83,6 +83,25 @@ def ask(image: bytes, question: str = "", post: Optional[Post] = None) -> str:
     return ("👁️ " + text) if text else "👁️ The vision model gave an empty answer."
 
 
+def ask_raw(image: bytes, system: str, prompt: str, post: Optional[Post] = None) -> str:
+    """The model's own answer about one image, as JSON text, for AURIX's hands (hands_brain.py). Raises RuntimeError with a plain reason:
+    the caller must be able to tell an answer from an outage."""
+    from src.foundation import hands_brain
+    name = hands_brain.model()
+    if not name:
+        raise RuntimeError("no vision model is set")
+    body = {"model": name, "stream": False, "format": "json", "options": {"temperature": 0.1},
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": prompt, "images": [base64.b64encode(image).decode()]}]}
+    try:
+        data = (post or _post)(base_url() + "/api/chat", body, TIMEOUT)
+    except urllib.error.HTTPError as ex:
+        raise RuntimeError(f"the GPU PC does not have {name}" if ex.code == 404 else f"HTTP {ex.code}") from ex
+    except (urllib.error.URLError, OSError, ValueError) as ex:
+        raise RuntimeError(f"the GPU PC's Ollama is not answering ({type(ex).__name__})") from ex
+    return str(((data or {}).get("message") or {}).get("content") or "")
+
+
 def latest_frame(wait: float = FRAME_WAIT_SECONDS, sleep: Callable[[float], None] = time.sleep) -> Tuple[Optional[bytes], str]:
     """A fresh GamePilot frame, asking the PC agent for frames if none is recent. (jpeg, "") or (None, why)."""
     from src.foundation import gamepilot

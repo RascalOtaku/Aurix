@@ -17,12 +17,13 @@ import asyncio
 import base64
 import binascii
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from src import approval_gate
-from src.foundation import audit, hands, hands_policy as policy
+from src.foundation import audit, hands, hands_policy as policy, vision
 from src.foundation import mission as ms
 
 Ask = Callable[[bytes, str, str], str]                                         # (image, system, prompt) -> the model's raw answer
@@ -49,6 +50,11 @@ Never type passwords, card numbers or codes. If something needs a login or a per
 
 class _Stop(Exception):
     """Ends the step as blocked, with the reason for the owner."""
+
+
+def model() -> str:
+    """The local vision model that looks at the desktop; the one used for photos unless the hands have their own."""
+    return os.environ.get("AURIX_HANDS_MODEL", "").strip() or vision.model()
 
 
 def parse(answer: str) -> Optional[dict]:

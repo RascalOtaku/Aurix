@@ -233,6 +233,8 @@ async def draft_mission(goal: str, llm: Optional[LLM] = None, session_id: Option
     resources = ms.Resources(max_steps=max(len(steps) * 4, 12),
                              max_wall_minutes=max([p.max_wall_minutes for p in packs] or [180]))
     allowed = list(ms.DEFAULT_ALLOWED_TOOLS) + (["python"] if sandboxed else [])
+    if any(s.executor == "desktop" for s in steps):           # only a code-defined pack can set that executor
+        allowed.append("desktop")
     requirements = req.as_dict()
     # The model's own open questions are INFORMATION for the owner, never requirements: a "None" or a question mark used to become an
     # "unknown capability (max risk)" and blocked the fast lane on every mission (found by the eval runner with the live model).
