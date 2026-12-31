@@ -48,6 +48,9 @@ PROTECTED_COMPONENTS: Dict[str, List[str]] = {
         "src/foundation/workers.py",                 # Worker Registry & Router: decides where private data may go
         "src/foundation/integrate.py", "data/integrate/",
         "src/foundation/versions.py", "data/versions/",     # version history + big-shift review tickets   # integration lane: plans + adopt decisions feeding the upgrade/skill lanes
+        # AURIX's own desktop: the relay with its STOP latch, the action policy, the loop, and the agent that holds the desktop's controls
+        "src/foundation/hands.py", "src/foundation/hands_policy.py", "src/foundation/hands_brain.py", "src/foundation/hands_drills.py",
+        "routes/hands_routes.py", "hands_agent/", "data/hands/",
         "data/fastlane.json", "data/teacher.json", "data/teacher_usage.json", "data/lessons/", "data/evals/",
     ],
     "credential_custody": [".env", "*.env", ".env.*", "data/auth.json", "data/ssh/"],
