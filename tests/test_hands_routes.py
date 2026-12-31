@@ -63,8 +63,9 @@ class RouteTests(unittest.TestCase):
         hands.reset_memory()
         from routes.hands_routes import setup_hands_routes
         app = FastAPI()
-        app.include_router(setup_hands_routes())
-        self.app, self.c = app, TestClient(app)
+        self.router = setup_hands_routes()
+        app.include_router(self.router)
+        self.c = TestClient(app)
 
     def tearDown(self):
         self.env.stop()
@@ -85,7 +86,7 @@ class RouteTests(unittest.TestCase):
             self.assertFalse(hands.stopped())
 
     def test_there_is_no_way_to_send_a_click(self):
-        writes = {r.path for r in self.app.routes if "POST" in (getattr(r, "methods", None) or ())}
+        writes = {r.path for r in self.router.routes if "POST" in (getattr(r, "methods", None) or ())}
         self.assertEqual(writes, {"/api/hands/stop", "/api/hands/agent/poll", "/api/hands/agent/frame"})
 
     def test_page_and_state(self):
