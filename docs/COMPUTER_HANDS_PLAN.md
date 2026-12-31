@@ -1,8 +1,5 @@
 # AURIX hands: a desktop of its own, live on screen
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to
-> implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Status:** tasks 1 to 7 are written, with tests against stand-ins (December 31, 2026). Nothing is installed or running, and it has not
 met a real controller, virtual machine or vision model. The items under "Steps that are the owner's" still wait. `docs/HANDS.md` describes
 the result; where it differs from the tasks below, the code went this way:

@@ -167,7 +167,8 @@ def assess(content: str) -> RiskAssessment:
     if secret and (kind == "type" or (kind == "key" and keys not in SAFE_KEYS | {"shift+tab"})):
         return risk.critical("types into a password, card or code field; AURIX never does that")
 
-    if on is None and offline and (kind != "key" or keys in PRESS_KEYS):                                  # Blender and games draw their own controls; with no site to reach it stays here
+    # Blender and games draw their own controls, so nothing there has a name; with no site to reach, it stays on this desktop
+    if on is None and offline and (kind != "key" or keys in PRESS_KEYS):
         return risk.medium("acts on AURIX's own desktop, which is offline for this mission")
 
     if kind == "type":
