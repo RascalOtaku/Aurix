@@ -466,6 +466,9 @@ def assess_action(tool: str, content: str = "", workspace: Optional[str] = None,
     content = content or ""
     if sandboxed and tool in _SANDBOX_TOOLS:
         return _assess_sandboxed(tool, content, workspace)
+    if tool == "desktop":                                    # one action on AURIX's own virtual desktop (hands_policy.py)
+        from src.foundation import hands_policy
+        return hands_policy.assess(content)
     if tool == "bash" or tool == "mcp__bash__bash":
         return assess_bash(content, workspace)
     if tool in ("python", "mcp__python__python"):
