@@ -262,9 +262,9 @@ class WiringTests(_Base):
         for p in ("src/foundation/gamepilot.py", "routes/gamepilot_routes.py", "data/gamepilot/sessions.json", "gaming/agent/aurix_gamepilot_agent.py"):
             self.assertEqual(identity.protected_component_for(p), "approval_gate", p)
 
-    def test_the_login_exemption_covers_exactly_the_gamepilot_paths(self):
+    def test_the_login_exemption_covers_exactly_the_paths_that_check_signatures_themselves(self):
         src = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
-        self.assertIn('AUTH_EXEMPT_PREFIXES = ["/static", "/gamepilot", "/api/gamepilot/"]', src)
+        self.assertIn('AUTH_EXEMPT_PREFIXES = ["/static", "/gamepilot", "/api/gamepilot/", "/api/hands/agent/"]', src)
         self.assertIn("setup_gamepilot_routes", src)
 
 
