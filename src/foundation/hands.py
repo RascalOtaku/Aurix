@@ -147,6 +147,7 @@ def stop(reason: str) -> None:
         _halt.update(at=time.time(), mission=mission, reason=str(reason)[:200])
         _run.update(mission="", hosts=[], goal="")
         _drop("stopped: " + reason)
+        _frame.update(jpeg=b"", at=0.0)
         try:
             _write("stop.json", _halt)
         except OSError:
@@ -169,6 +170,7 @@ def begin(mission_id: str, hosts: Optional[List[str]] = None, goal: str = "") ->
             (_data() / "stop.json").unlink(missing_ok=True)
         if _run["mission"] != mission_id:
             _drop("another mission took over the desktop")
+            _frame.update(jpeg=b"", at=0.0)
             _timeline.clear()
         _run.update(mission=mission_id, hosts=list(hosts or []), goal=str(goal)[:300])
         _wake.notify_all()
@@ -182,6 +184,7 @@ def end(mission_id: str) -> None:
             return
         _run.update(mission="", hosts=[], goal="")
         _drop("the mission ended")
+        _frame.update(jpeg=b"", at=0.0)
         _wake.notify_all()
     audit.append("hands_end", mission=mission_id)
 
@@ -219,6 +222,11 @@ def wait_ready(mission_id: str, timeout: float = 300) -> str:
         return "" if ok and _agent["ready"] else "the desktop did not start in time"
 
 
+def pc_busy() -> bool:
+    """A game or a render is using the graphics card on the desktop's PC, as far as its agent can tell."""
+    return online() and bool(_agent["gpu_busy"])
+
+
 def submit(action: dict, timeout: float = 45) -> dict:
     """Hand one APPROVED action to the desktop and wait for what happened. Never retried here: when no answer comes back the action may
     still have happened, and `why` says so."""
@@ -232,11 +240,11 @@ def submit(action: dict, timeout: float = 45) -> dict:
         _pending.update(id=aid, action=dict(action, id=aid), sent=False)
         _wake.notify_all()
         try:
-            _wait(lambda: "result" in _pending or not (online() or _pending["sent"]), timeout)
+            _wait(lambda: "result" in _pending or not (online() or _pending.get("sent")), timeout)
             if "result" in _pending:
                 return _pending["result"]
             return {"ok": False, "observation": {}, "why": "no answer from the desktop; the last action may or may not have happened"
-                    if _pending["sent"] else "the desktop's PC is not reachable"}
+                    if _pending.get("sent") else "the desktop's PC is not reachable"}
         finally:
             _pending.clear()
 

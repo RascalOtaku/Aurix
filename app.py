@@ -139,7 +139,8 @@ if AUTH_ENABLED:
         "/login",
     }
     # GamePilot (Fire TV screen + control): a TV cannot log in, so these paths authenticate themselves (pairing token / HMAC); see routes/gamepilot_routes.py
-    AUTH_EXEMPT_PREFIXES = ["/static", "/gamepilot", "/api/gamepilot/"]
+    # AURIX's hands: ONLY the host agent's two signed paths; the live page and its Stop button need the owner's login (routes/hands_routes.py)
+    AUTH_EXEMPT_PREFIXES = ["/static", "/gamepilot", "/api/gamepilot/", "/api/hands/agent/"]
 
     def _is_auth_exempt(path: str) -> bool:
         return path in AUTH_EXEMPT_EXACT or any(path.startswith(p) for p in AUTH_EXEMPT_PREFIXES)
@@ -609,6 +610,8 @@ from routes.command_routes import setup_command_routes
 app.include_router(setup_command_routes())
 from routes.gamepilot_routes import setup_gamepilot_routes
 app.include_router(setup_gamepilot_routes())
+from routes.hands_routes import setup_hands_routes
+app.include_router(setup_hands_routes())
 
 # Cookbook (model download/serve/cache, cookbook state sync)
 from routes.cookbook_routes import setup_cookbook_routes

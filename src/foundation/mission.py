@@ -73,7 +73,7 @@ class Step:
     evidence: str = ""
     executor: str = "agent"            # "agent" (chat agent loop) | "openhands" (coding agent in the sandbox)
                                         # | "openclaw" (OpenClaw workboard task in the sandbox, see openclaw.py)
-                                        # | "desktop" (AURIX's own virtual desktop, see hands_brain.py; never falls back)
+                                        # | "desktop" | "desktop_practice" (AURIX's own virtual desktop, see hands_brain.py; never falls back)
 
 
 @dataclass

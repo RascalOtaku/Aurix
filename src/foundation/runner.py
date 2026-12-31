@@ -24,6 +24,7 @@ from src.foundation import capabilities as cap
 from src.foundation import forge
 from src.foundation import hands
 from src.foundation import hands_brain
+from src.foundation import hands_drills
 from src.foundation import hands_policy
 from src.foundation import mission as ms
 from src.foundation import openclaw as ocw
@@ -290,8 +291,12 @@ class MissionRunner:
         await self._say(f"\U0001F590 [{m.id}] step {index + 1}: working on my own desktop. Watch live at /hands; `stop` halts it.")
         try:
             why = await asyncio.to_thread(hands.wait_ready, m.id)
-            outcome = {"state": "blocked", "text": why} if why else \
-                await hands_brain.run_step(m, step, ask=vision.ask_raw, store=self.store)
+            if why:
+                outcome = {"state": "blocked", "text": why}
+            elif step.executor == "desktop_practice":
+                outcome = await hands_drills.run_all(m, ask=vision.ask_raw, store=self.store)
+            else:
+                outcome = await hands_brain.run_step(m, step, ask=vision.ask_raw, store=self.store)
         except asyncio.CancelledError:
             hands.stop("the mission was cancelled")                  # STOP: switch the desktop off, don't just stop waiting
             raise
@@ -330,7 +335,7 @@ class MissionRunner:
             outcome = await self._run_openclaw(m, index)
             if outcome is not None:
                 return outcome
-        elif m.steps[index].executor == "desktop":
+        elif m.steps[index].executor in hands_drills.EXECUTORS:
             return await self._run_desktop(m, index)
         prompt = build_step_prompt(m, index, await self._step_extra(m, index))
         last = {"state": "unclear", "text": "no reply"}

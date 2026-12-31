@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Storeroom</title>
+<style>body{font:18px/1.5 sans-serif;margin:28px;max-width:600px}button,input{font:inherit;padding:6px 14px}td,th{padding:6px 16px;border:1px solid #999}</style>
+<h1>Storeroom</h1><form onsubmit="f();return false"><label>Search <input id="q" aria-label="Search"></label></form><p id="t">Type a thing and press Enter.</p><script>const x={rope:14,lantern:27,bucket:9};function f(){const k=q.value.trim().toLowerCase();t.textContent=k in x?"Shelf "+x[k]:"Nothing found."}</script>
+</html>

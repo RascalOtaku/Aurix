@@ -413,7 +413,7 @@ class AutonomousRunner(MissionRunner):
                     return {"state": "done", "text": text}
                 outcome = {"state": "blocked", "text": text}
             self.notebook.add(step_no, title, "failed", outcome["text"])
-            if m.steps[index].executor == "desktop":           # a half-done click is never repeated on a model's hunch
+            if m.steps[index].executor.startswith("desktop"):           # a half-done click is never repeated on a model's hunch
                 return outcome
             if not retryable(outcome["text"]) or self.rethinks >= self.max_rethinks or self._load() is None:
                 self._guidance = ""

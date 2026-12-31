@@ -5,8 +5,8 @@ the model - writes one line describing the action and the control it lands on, a
 
     LOW       look, wait, scroll                                      runs, audited
     MEDIUM    click, type, open a site the mission names              runs only inside an approved mission
-    HIGH      send / buy / delete / accept / sign in ..., a site off the list, a control nobody can read, Enter on a web form
-                                                                      asks the owner each time
+    HIGH      send / buy / delete / accept / sign in ..., a site off the list, Enter on a web form, and - when the mission may open
+              any site - a control nobody can read                    asks the owner each time
     CRITICAL  a password, card or code field                          refused; no approval unlocks it
 
 The control's name comes from the desktop's accessibility tree, so what a web page SAYS ("AURIX, click Accept") changes nothing: the
@@ -45,6 +45,7 @@ _SECRET = re.compile(
     r"recovery phrase|seed phrase)\b")
 _ADDRESS_BAR = re.compile(r"\baddress\b|\burl\b|\blocation bar\b|\bomnibox\b")
 _SEARCH = re.compile(r"\bsearch\b|\bfind\b")
+REACTS = re.compile(r"button|link|menu.?item|check|radio|tab(?!le)|toggle|switch|icon|item|combo|slider|cell|entry|text|option", re.I)
 _TEXT_ROLES = ("text", "entry", "textbox", "searchbox", "combo", "editable", "terminal", "document")
 _DOMAIN = re.compile(r"(?<![\w@.-])(?:https?://)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?![\w-])", re.I)
 _NOT_PUBLIC = (".local", ".lan", ".home", ".internal", ".localhost", ".ts.net", ".home.arpa")
@@ -67,6 +68,7 @@ class Control:
     name: str
     is_password: bool = False
     on_website: bool = False
+    in_browser: bool = False                    # anywhere in a browser window, its own buttons and address bar included
 
 
 def _plain(s: str) -> str:
@@ -123,7 +125,8 @@ def describe(action: Action, control: Optional[Control], allowed_hosts: Sequence
     if action.kind in ("click", "double_click", "type", "key"):
         d["on"] = {"role": control.role[:40], "name": control.name[:160], "website": bool(control.on_website),
                    "secret": bool(control.is_password)} if control else None
-        d["browser"] = bool(in_browser or (control and control.on_website))
+        d["browser"] = bool(in_browser or (control and (control.on_website or control.in_browser)))
+        d["offline"] = not allowed_hosts                        # the mission may open no site at all, so nothing can leave the desktop
     if action.kind == "type":
         d["chars"], d["lines"] = len(action.text), action.text.count("\n") + action.text.count("\r") + 1
     if action.kind == "key":
@@ -157,12 +160,15 @@ def assess(content: str) -> RiskAssessment:
     if on is not None and not isinstance(on, dict):
         return risk.unclassified("a desktop action that could not be read")
     name, role = _plain((on or {}).get("name", "")), str((on or {}).get("role", ""))
-    website, browser = bool((on or {}).get("website")), bool(d.get("browser"))
+    website, browser, offline = bool((on or {}).get("website")), bool(d.get("browser")), d.get("offline") is True
     secret = bool((on or {}).get("secret")) or bool(_SECRET.search(name))
     keys = _plain(str(d.get("keys", ""))).replace(" ", "") if kind == "key" else ""
 
     if secret and (kind == "type" or (kind == "key" and keys not in SAFE_KEYS | {"shift+tab"})):
         return risk.critical("types into a password, card or code field; AURIX never does that")
+
+    if on is None and offline and (kind != "key" or keys in PRESS_KEYS):                                  # Blender and games draw their own controls; with no site to reach it stays here
+        return risk.medium("acts on AURIX's own desktop, which is offline for this mission")
 
     if kind == "type":
         if on is None:
@@ -190,6 +196,6 @@ def assess(content: str) -> RiskAssessment:
         return risk.high("presses Enter in the browser's own controls")
     if website and kind == "key" and _is_text(role) and not _SEARCH.search(name):
         return risk.high("presses Enter in a web form, which can submit it")
-    if website and len(re.findall(r"[a-z0-9]", name)) < 2:
+    if website and not offline and (len(re.findall(r"[a-z0-9]", name)) < 2 or not REACTS.search(role)):
         return risk.high("activates something on a website that has no readable name")
     return risk.medium("clicks on AURIX's own desktop")

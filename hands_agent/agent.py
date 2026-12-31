@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import re
 import secrets
 import shutil
 import subprocess
@@ -144,8 +145,14 @@ class Desktop:
         u = urlsplit(url)
         if u.scheme not in ("http", "https") or not u.hostname or any(c.isspace() for c in url):
             raise Refused("that is not a web address")
-        self.as_user("systemd-run", "--user", "--collect", "--quiet", "--setenv=DISPLAY=:1", "chromium-hands", url) if False else \
-            self.as_user("/usr/local/bin/hands-open", url)
+        self.as_user("/usr/local/bin/hands-open", url)
+
+
+    def prepare(self, start: str) -> None:
+        """Set out one practice task (vm/hands-start). Practice only: AURIX's model has no action for this."""
+        if not re.fullmatch(r"(?:editor|files|blender|page:[a-z0-9-]{1,40})", start):
+            raise Refused("unknown practice task")
+        self.as_user("/usr/local/bin/hands-start", start, timeout=60)
 
 
 def hard_stop(run: Run = subprocess.run) -> bool:
@@ -175,6 +182,7 @@ class Agent:
         self.stop_vm, self.clock, self.busy = stop, clock, busy
         self.dog = Watchdog()
         self.lock = threading.Lock()
+        self.starting = threading.Lock()                                       # held while the machine is being brought up
         self.epoch = 0                                                         # goes up at every stop; older work is thrown away
         self.vm, self.mission, self.noca = "off", "", None                     # vm: off | starting | on | stopping
         self.result: Optional[dict] = None
@@ -193,12 +201,19 @@ class Agent:
                 self.vm = "stopping"
         if self.egress:
             self.egress.allow([])
-        if self.vm == "stopping" and self.stop_vm() and not self.desktop.running():
-            self.vm = "off"
+        if self.vm == "stopping" and self.stop_vm() and not self.starting.locked() and not self.desktop.running():
+            self.vm = "off"                                                    # not while a start is under way: it could still come up
 
-    def _start(self, mission: str, epoch: int) -> None:
+    def _start(self, epoch: int) -> None:
+        with self.starting:
+            self._bring_up(epoch)
+
+    def _bring_up(self, epoch: int) -> None:
         try:
             self.desktop.start_clean()
+            if epoch != self.epoch:                                            # stopped meanwhile: the machine must not stay on
+                self.stop_vm()
+                return
             ip = self.desktop.address()
             if self.cfg.get("inbox"):
                 self.desktop.send_files(self.cfg["inbox"])
@@ -230,6 +245,9 @@ class Agent:
             kind = action.get("kind")
             if kind == "look":
                 res["observation"] = noca.look()
+            elif kind == "prepare":
+                self.desktop.prepare(str(action.get("start", "")))
+                time.sleep(3 * SETTLE)
             elif kind == "check":
                 res["observation"] = {"passed": self._check(action.get("check") or {})}
             else:
@@ -292,12 +310,14 @@ class Agent:
             if want and self.vm == "off" and now >= getattr(self, "_retry_at", 0):
                 with self.lock:
                     self.mission, self.vm, epoch = want, "starting", self.epoch
+                print("starting a clean desktop for", want, flush=True)
                 if self.egress:
                     self.egress.allow([str(h) for h in out.get("hosts") or []])
-                threading.Thread(target=self._start, args=(want, epoch), daemon=True).start()
+                threading.Thread(target=self._start, args=(epoch,), daemon=True).start()
             return POLL_BUSY
         action = out.get("action")
         if want and self.noca and isinstance(action, dict) and action.get("id") and str(action["id"]) not in self.done:
+            self.done = dict(list(self.done.items())[-200:])
             self.done[str(action["id"])] = True                                # at most once, whatever happens to the answer
             threading.Thread(target=self._work, args=(action, self.noca, self.epoch), daemon=True).start()
             return 0.1

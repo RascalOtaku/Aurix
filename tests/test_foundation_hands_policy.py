@@ -53,6 +53,17 @@ def test_a_web_control_nobody_can_read_asks(name):
     assert tier(CLICK, web(name)) == T.HIGH
 
 
+def test_an_offline_mission_may_click_what_has_no_name_but_never_the_risky_words():
+    def offline(action, control=None):
+        return hp.assess(hp.describe(action, control, [])).tier
+    assert offline(CLICK, None) == T.MEDIUM                                     # Blender and games draw their own buttons
+    assert offline(CLICK, web("", "canvas")) == T.MEDIUM
+    assert offline(CLICK, web("Send")) == T.HIGH
+    assert offline(hp.Action("type", text="x"), web("Password", "text")) == T.CRITICAL
+    assert offline(hp.Action("key", keys="ctrl+alt+t"), None) == T.HIGH
+    assert tier(CLICK, web("Lovely picture", "canvas")) == T.HIGH               # with a site open, a canvas could be drawing a Send button
+
+
 def test_words_inside_other_words_do_not_ask():
     for name in ("Poster gallery", "Designs", "Ordered list", "Payload docs"):
         assert tier(CLICK, web(name, "link")) == T.MEDIUM

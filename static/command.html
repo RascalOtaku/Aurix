@@ -280,6 +280,7 @@
   <section class="card c6"><h2>Self-check exam <span class="small" id="checks-n"></span></h2><div id="checks"></div></section>
   <section class="card c6"><h2>Lessons from the teacher <span class="small" id="lessons-n"></span></h2><div id="lessons"></div></section>
   <section class="card c6"><h2>Handed over <span class="small" id="autonomy-n"></span></h2><div id="autonomy"></div></section>
+  <section class="card c6"><h2>AURIX's hands <span class="small" id="hands-n"></span></h2><div id="hands"></div></section>
   <section class="card c7"><h2>Skills <span class="small" id="skills-n"></span></h2><div id="skills"></div>
     <div class="dim small" style="margin-top:10px">Make one in Telegram: <code>forge: &lt;a small tool&gt;</code>. It is tested in the sandbox first; nothing runs until you approve it here or with <code>approve skill &lt;name&gt;</code>.</div></section>
   <section class="card c7"><h2>Missions <span class="small">say <code>mission: &lt;goal&gt;</code> in Telegram</span></h2><div id="missions"></div>
@@ -1151,6 +1152,15 @@ function drawAutonomy(a) {
   });
 }
 
+function drawHands(h) {
+  const box = $("hands"); box.replaceChildren();
+  $("hands-n").textContent = !h.enabled ? "off" : h.mission ? "working" : h.stopped ? "stopped" : h.online ? "idle" : "PC not connected";
+  if (!h.enabled) { empty(box, "Its own desktop, live. Not set up yet: see docs/HANDS.md."); return; }
+  (h.timeline || []).slice().reverse().forEach((t) => box.appendChild(el("div", { class: "row dim small" }, t.text)));
+  if (!(h.timeline || []).length) empty(box, "Nothing yet. Tell AURIX \"do: on your desktop, ...\"");
+  box.appendChild(el("a", { class: "btn", href: "/hands", target: "_blank", rel: "noopener" }, "Watch live"));
+}
+
 function render() {
   $("clock").textContent = state.local_time;
   if (changed("xp", state.xp)) drawLevel(state.xp);
@@ -1186,6 +1196,7 @@ function render() {
   if (changed("checks", state.checks)) drawChecks(state.checks);
   if (changed("lessons", state.lessons)) drawLessons(state.lessons || []);
   if (changed("autonomy", state.autonomy)) drawAutonomy(state.autonomy || { runs: [] });
+  if (changed("hands", state.hands)) drawHands(state.hands || {});
   if (changed("addons", state.addons)) drawAddons(state.addons || []);
   if (changed("monitors", state.monitors)) drawMonitors(state.monitors || []);
   if (changed("memory", state.memory)) drawMemory(state.memory || {});

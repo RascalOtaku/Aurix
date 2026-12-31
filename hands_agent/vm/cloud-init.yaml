@@ -1,0 +1,46 @@
+#cloud-config
+# AURIX's own desktop: Ubuntu 24.04, Xfce on X11, a browser and Blender. Used once by `multipass launch` (hands_agent/README.md).
+# The person at this desktop is `hands`, who has no sudo and no password. `ubuntu` is only for setting it up from the host.
+package_update: true
+packages: [xfce4, xvfb, dbus-x11, at-spi2-core, python3-gi, gir1.2-atspi-2.0, imagemagick, mousepad, nftables, blender, xauth, curl]
+users:
+  - default
+  - {name: hands, shell: /bin/bash, lock_passwd: true}
+write_files:
+  - path: /etc/systemd/system/hands-desktop.service
+    content: |
+      [Unit]
+      Description=AURIX's desktop
+      After=network.target
+      [Service]
+      User=hands
+      PAMName=login
+      Environment=DISPLAY=:1 GTK_MODULES=gail:atk-bridge ACCESSIBILITY_ENABLED=1 NO_AT_BRIDGE=0
+      ExecStart=/usr/local/bin/hands-desktop
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+  - path: /usr/local/bin/hands-desktop
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # One X11 screen that exists without a monitor, with Xfce on it.
+      Xvfb :1 -screen 0 1280x800x24 -nolisten tcp -auth "$HOME/.Xauthority" &
+      for i in $(seq 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.2; done
+      xset -display :1 s off 2>/dev/null
+      exec dbus-launch --exit-with-session startxfce4
+  - path: /usr/local/bin/hands-open
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Open one address in the desktop's browser, through the host's proxy: there is no other way out.
+      case "$1" in http://*|https://*) ;; *) exit 2 ;; esac
+      gw=$(ip -4 route show default | awk '{print $3; exit}')
+      setsid -f chromium --no-first-run --disable-sync --password-store=basic --force-renderer-accessibility \
+        --disable-features=PasswordManagerOnboarding,AutofillServerCommunication --proxy-server="http://$gw:3128" --proxy-bypass-list="<-loopback>" \
+        "$1" >/dev/null 2>&1
+runcmd:
+  - snap install chromium
+  - install -d -o hands -g hands /home/hands/inbox
+  - su hands -c 'touch /home/hands/.Xauthority && xauth -f /home/hands/.Xauthority add :1 . $(openssl rand -hex 16)'
+  - systemctl enable --now hands-desktop.service

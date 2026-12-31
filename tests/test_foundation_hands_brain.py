@@ -237,6 +237,15 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(s.at(10, 10)["name"], "Delete")
         self.assertIsNone(hb.Screen(screen(controls=[])).at(10, 10))
 
+    def test_a_risky_button_hidden_behind_or_in_front_of_a_harmless_one_decides(self):
+        two = [{"ref": "a", "role": "push button", "name": "Next", "box": [0, 0, 40, 20], "website": True},
+               {"ref": "b", "role": "push button", "name": "Send", "box": [0, 0, 200, 100], "website": True},
+               {"ref": "f", "role": "frame", "name": "Send feedback", "box": [0, 0, 1280, 800]}]
+        s = hb.Screen(screen(controls=two))
+        self.assertEqual(s.at(10, 10)["name"], "Send")
+        self.assertEqual(hb.resolve({"kind": "click", "on": "c0"}, s)[1].name, "Send")
+        self.assertEqual(hb.resolve({"kind": "click", "on": "c0"}, hb.Screen(screen(controls=[two[0], two[2]])))[1].name, "Next")
+
     def test_typing_goes_to_the_focused_control_when_none_is_named(self):
         _, control, order = hb.resolve({"kind": "type", "text": "hi"}, hb.Screen(screen()))
         self.assertEqual((control.name, order["ref"]), ("Text", "r2"))
@@ -247,7 +256,7 @@ class ParsingTests(unittest.TestCase):
         s = screen()
         del s["in_browser"]
         self.assertTrue(hb.Screen(s).in_browser)
-        self.assertEqual(hp.assess(hp.describe(hp.Action("key", keys="enter"), None, [], in_browser=True)).tier.name, "HIGH")
+        self.assertEqual(hp.assess(hp.describe(hp.Action("key", keys="enter"), None, ["example.org"], in_browser=True)).tier.name, "HIGH")
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ Ask = Callable[[bytes, str, str], str]                                         #
 Submit = Callable[[dict], dict]
 Enforce = Callable[..., Awaitable[Optional[str]]]
 
-MAX_CONTROLS = 70
+MAX_CONTROLS = 120
 MAX_STALE = 5
 MAX_REPEATS = 3
 SCROLL_MAX = 10
@@ -97,7 +97,8 @@ class Screen:
     def control(self, c: Optional[dict]) -> Optional[policy.Control]:
         if c is None:
             return None
-        return policy.Control(str(c.get("ref", "")), str(c.get("role", "")), str(c.get("name", "")), bool(c.get("secret")), bool(c.get("website")))
+        return policy.Control(str(c.get("ref", "")), str(c.get("role", "")), str(c.get("name", "")), bool(c.get("secret")), bool(c.get("website")),
+                              bool(c.get("browser", True)))                   # not said counts as a browser: the stricter rules
 
     def by_label(self, label: Any) -> Optional[dict]:
         m = re.fullmatch(r"\s*c?(\d{1,3})\s*", str(label), re.I)
@@ -105,13 +106,24 @@ class Screen:
         return self.controls[i] if 0 <= i < min(len(self.controls), MAX_CONTROLS) else None
 
     def at(self, x: float, y: float) -> Optional[dict]:
-        """The smallest listed control under a point: clicking coordinates is judged by what is really there."""
+        """What a click at a point has to be judged by. Windows can cover each other and the list does not say which is in front, so of all
+        the controls there that react to a click the RISKIEST counts, and the smallest among equals."""
         hits = []
         for c in self.controls:
             b = c.get("box")
             if isinstance(b, list) and len(b) == 4 and b[0] <= x <= b[0] + b[2] and b[1] <= y <= b[1] + b[3]:
-                hits.append((b[2] * b[3], c))
-        return min(hits, key=lambda h: h[0])[1] if hits else None
+                risk = policy.assess(policy.describe(policy.Action("click"), self.control(c), ["-"])).tier
+                hits.append((not policy.REACTS.search(str(c.get("role", ""))), -int(risk), b[2] * b[3], len(hits), c))
+        return min(hits, key=lambda h: h[:4])[-1] if hits else None
+
+    def under(self, c: dict) -> dict:
+        """The control a click on `c` really has to be judged by: `c`, or something riskier lying over its middle."""
+        b = c.get("box")
+        top = self.at(b[0] + b[2] / 2, b[1] + b[3] / 2) if isinstance(b, list) and len(b) == 4 else None
+        if top is None or top is c:
+            return c
+        tier = [policy.assess(policy.describe(policy.Action("click"), self.control(x), ["-"])).tier for x in (c, top)]
+        return top if tier[1] > tier[0] else c
 
     def focused(self) -> Optional[dict]:
         return next((c for c in self.controls if c.get("focused")), None)
@@ -149,6 +161,7 @@ def resolve(raw: dict, screen: Screen) -> Tuple[policy.Action, Optional[policy.C
             if c is None:
                 raise ValueError(f"there is no control {str(raw['on'])[:12]} on this screen")
             order["ref"] = str(c.get("ref", ""))
+            c = screen.under(c)
         else:
             x, y = _number(raw.get("x")), _number(raw.get("y"))
             if not (0 <= x < screen.size[0] and 0 <= y < screen.size[1]):
@@ -188,13 +201,14 @@ def _caption(thought: Any, order: dict, control: Optional[policy.Control]) -> st
 
 
 async def run_step(m: ms.MissionContract, step: ms.Step, *, ask: Ask, submit: Optional[Submit] = None, enforce: Optional[Enforce] = None,
-                   store: Optional[ms.MissionStore] = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> Dict[str, str]:
+                   store: Optional[ms.MissionStore] = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                   max_turns: int = 0) -> Dict[str, str]:
     """{"state": "done"|"blocked", "text": evidence or reason}. The caller has already called hands.begin and waited for the desktop."""
     submit, enforce, store = submit or hands.submit, enforce or approval_gate.enforce, store or ms.MissionStore()
     hosts = policy.hosts_in(m.objective)
     history: List[str] = []
     screen: Optional[Screen] = None
-    typed, last, repeats, stale, claimed, note_to_model = "", "", 0, 0, "", ""
+    typed, last, repeats, stale, claimed, note_to_model, turns = "", "", 0, 0, "", "", 0
 
     async def act(order: dict, line: str, caption: str) -> dict:
         tier = policy.assess(line).tier.name
@@ -243,6 +257,9 @@ async def run_step(m: ms.MissionContract, step: ms.Step, *, ask: Ask, submit: Op
         while True:
             if screen is None:
                 screen = await look()
+            turns += 1
+            if max_turns and turns > max_turns:
+                raise _Stop(f"not finished after {max_turns} turns")
             d = await think()
             note_to_model = ""
             if d.get("blocked"):
@@ -263,7 +280,7 @@ async def run_step(m: ms.MissionContract, step: ms.Step, *, ask: Ask, submit: Op
                     raise _Stop(f"the vision model kept proposing impossible actions ({e})")
                 note_to_model = f"That was not possible: {e}. Choose again."
                 continue
-            line = policy.describe(action, control, hosts, in_browser=screen.in_browser, typed=typed)
+            line = policy.describe(action, control, hosts, in_browser=control is None and screen.in_browser, typed=typed)
             same = json.dumps({k: v for k, v in order.items() if k != "screen"}, sort_keys=True)
             repeats = repeats + 1 if same == last and action.kind not in ("wait", "scroll", "key") else 0
             last = same

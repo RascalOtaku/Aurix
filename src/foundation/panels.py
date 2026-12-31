@@ -84,3 +84,9 @@ def autonomy() -> Dict[str, Any]:
     """Tasks handed over with `do:` - the ask, how AURIX read it, where each step stands, and its plain report."""
     from src.foundation import autonomy as auto
     return auto.board()
+
+
+def hands() -> Dict[str, Any]:
+    """AURIX's own desktop: is it on, what is it doing, the last few actions. AURIX One reads this for AURIX's desk."""
+    from src.foundation import hands as relay
+    return relay.panel()

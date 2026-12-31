@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Dict, List, Optional
 
 from src.foundation import audit
+from src.foundation import hands_drills
 from src.foundation import capabilities as cap
 from src.foundation import mission as ms
 
@@ -313,6 +314,10 @@ def eligibility(goal: str) -> Optional[str]:
     if not packs:
         return ("Standing missions need a known domain (so its legal gates and limits are known). "
                 "Allowed: " + ", ".join(p.id for p in cap.PACKS if p.standing_ok))
+    if any(p.id == "desktop_routine" for p in packs):
+        ok, why = hands_drills.ready()
+        if not ok:
+            return "AURIX's hands are not ready for unattended work yet: " + why
     blocked = [p.id for p in packs if not p.standing_ok]
     if blocked:
         return (f"'{', '.join(blocked)}' cannot run unattended (it needs your judgement each time). "
@@ -417,6 +422,10 @@ class StandingScheduler:
                 await self._say(f"⛔ Standing mission [{sm.id}] paused: its approved template no longer matches.")
                 continue
             child = self._child_from(sm)
+            wait = hands_drills.defer_reason(child)               # the desktop's PC is off or in use: later, and not a failed run
+            if wait:
+                actions.append(f"{sm.id}: deferred ({wait})")
+                continue
             req = cap.resolve(child.requirements.get("capabilities", []), sandbox=child.sandboxed, **self.presence_kw)
             if req.manual:
                 actions.append(f"{sm.id}: skipped (needs owner: {', '.join(req.manual)[:80]})")

@@ -22,7 +22,8 @@ VERSION = "v0.0.2"
 # route -> (method, fields sent). Bodies marked * are not shown in the published guide; the check below is what vouches for them.
 ROUTES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "/accessibility/snapshot": ("post", ("scope", "view", "retain", "max_nodes", "max_depth")),
-    "/screenshot/": ("get", ("root_id", "format")),
+    "/screenshot/capabilities": ("get", ()),
+    "/screenshot/": ("get", ("display_id", "format")),
     "/artifacts/{artifact_id}": ("get", ()),
     "/actions": ("post", ("state_id", "idempotency_key", "actions")),
     "/keyboard/type": ("post", ("state_id", "target", "text")),
@@ -98,23 +99,24 @@ def box_of(node: dict) -> Optional[List[float]]:
     return None
 
 
-def nodes(tree: Any, web: bool = False) -> List[dict]:
-    """Every control with a ref, flattened, each marked with whether it sits inside a web page."""
+def nodes(tree: Any, web: bool = False, browser: bool = False) -> List[dict]:
+    """Every control with a ref, flattened, each marked with whether it sits in a browser window and inside a web page."""
     out: List[dict] = []
     if isinstance(tree, list):
         for t in tree:
-            out += nodes(t, web)
+            out += nodes(t, web, browser)
     elif isinstance(tree, dict):
         role = plain(tree.get("role"))
         inside = web or bool(re.search(r"document.?web|web.?(?:area|view)", role, re.I))
+        browser = browser or inside or (bool(re.search(r"application|frame|window", role, re.I)) and bool(_BROWSER.search(plain(tree.get("name")))))
         if isinstance(tree.get("ref"), str):
             states = json.dumps(tree.get("states", "")).lower()
-            out.append({"ref": tree["ref"], "role": role, "name": plain(tree.get("name")), "website": inside,
+            out.append({"ref": tree["ref"], "role": role, "name": plain(tree.get("name")), "website": inside, "browser": browser,
                         "secret": bool(tree.get("protected")) or "password" in role.lower() or tree.get("protected") is None and '"protected"' in states,
                         "focused": tree.get("focused") is True or '"focused"' in states, "box": box_of(tree)})
         for v in tree.values():
             if isinstance(v, (list, dict)):
-                out += nodes(v, inside)
+                out += nodes(v, inside, browser)
     return out
 
 
@@ -122,6 +124,7 @@ class Noca:
     def __init__(self, base: str, token: str, send: Transport):
         self.base, self.token, self.send = base.rstrip("/"), token, send
         self.shot: Dict[str, Any] = {}                                         # what the last look saw; actions are tied to it
+        self.display: Any = None
 
     def _call(self, method: str, path: str, body: Optional[dict] = None, query: Optional[dict] = None, timeout: float = 15, raw: bool = False) -> Any:
         url = self.base + path + ("?" + urllib.parse.urlencode(query) if query else "")
@@ -197,11 +200,12 @@ class Noca:
     def look(self) -> dict:
         """The screen as AURIX sees it: a picture, and the controls with boxes in that picture's own pixels."""
         self.shot = {}
-        tree = self._call("post", "/accessibility/snapshot", {"scope": "active_window", "view": "actionable", "retain": True, "max_nodes": 500, "max_depth": 40})
-        tree_state, root = find(tree, "state_id"), find(tree, "root_id")
-        if not tree_state or not root:
-            raise Refused("the desktop has no window in front")
-        shot = self._call("get", "/screenshot/", query={"root_id": root, "format": "jpeg"})
+        if self.display is None:
+            self.display = find(self._call("get", "/screenshot/capabilities"), "display_id")
+            if self.display is None:
+                raise Refused("the desktop reports no screen")
+        tree = self._call("post", "/accessibility/snapshot", {"scope": "desktop", "view": "actionable", "retain": True, "max_nodes": 1000, "max_depth": 40})
+        shot = self._call("get", "/screenshot/", query={"display_id": self.display, "format": "jpeg"})
         image, state = self._image(shot), find(shot, "state_id")
         if not image or not state:
             raise Refused("the desktop sent no picture")
@@ -210,11 +214,9 @@ class Noca:
         controls = nodes(tree)
         for c in controls:
             c["box"] = [c["box"][0] - ox, c["box"][1] - oy, c["box"][2], c["box"][3]] if c["box"] else None
-        header = json.dumps([plain(find(tree, k)) for k in ("application", "app_name", "process_name", "window_title", "title")])
-        self.shot = {"id": str(state), "tree": str(tree_state), "controls": {c["ref"]: c for c in controls}, "size": size}
-        return {"screen": str(state), "image": base64.b64encode(image).decode(), "size": size, "title": plain(find(tree, "window_title")) or plain(find(tree, "title")),
-                "in_browser": bool(_BROWSER.search(header)) or any(c["website"] for c in controls) or header == '["", "", "", "", ""]',
-                "controls": [c for c in controls if c["box"] or c["focused"]]}
+        self.shot = {"id": str(state), "controls": {c["ref"]: c for c in controls}, "size": size}
+        return {"screen": str(state), "image": base64.b64encode(image).decode(), "size": size, "title": plain(find(tree, "active_window_title")),
+                "in_browser": not controls or any(c["browser"] for c in controls), "controls": [c for c in controls if c["box"] or c["focused"]]}
 
     def _image(self, shot: Any) -> bytes:
         stack = [shot]
