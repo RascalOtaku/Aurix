@@ -1,6 +1,7 @@
 """What used to stall or silently drop upgrades in the upgrade lane, one test per cause: an idea that never works, a module that can never be sent,
 a taken test-file name, a file that moved under a waiting proposal, an approval nobody picks up, a deploy that was cut off, and a local model that
 only saw the end of the file. Also: every stop leaves a stage and a reason the owner can read. The safety rules themselves are asserted unchanged."""
+import importlib.util
 import json
 import sys
 import time
@@ -303,6 +304,24 @@ class LocalModelWindowTests(base._Base):
         self.assertIsNone(text)
         self.assertEqual(seen, [])
         self.assertIn("too long for the local model", info["reason"])
+
+
+class ReportTests(base._Base):
+    def test_the_history_report_counts_what_went_live_and_why_the_rest_stopped(self):
+        spec = importlib.util.spec_from_file_location("aurix_upgrade_report", base.HERE / "scripts" / "aurix_upgrade_report.py")
+        rep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rep)
+        root = Path(self.tmp.name) / "proj"
+        self.assertIn("Could not read", rep.report(root / "nowhere"))
+        self.on()
+        audit.append("upgrade_applied", id="u-00a1b2")
+        upgrades.draft(TOY_ITEM, fake_post(NOT_ALLOWED), sandbox_ok())
+        upgrades.draft(TOY_ITEM, fake_post(GOOD), sandbox_ok())
+        text = rep.report(root)
+        self.assertIn("WENT LIVE: 1", text)
+        self.assertIn("u-00a1b2", text)
+        self.assertIn("is not a path I may create", text)
+        self.assertIn("1 review", text)
 
 
 class GateTests(base._Base):
