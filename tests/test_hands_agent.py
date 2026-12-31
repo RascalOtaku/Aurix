@@ -387,6 +387,18 @@ class MachineTests(unittest.TestCase):
         run.assert_not_called()
 
 
+class ConfigTests(unittest.TestCase):
+    def test_key_files_are_found_next_to_the_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "config.json"
+            path.write_text(json.dumps({"aurix_url": "http://aurix", "key_file": "aurix.key", "controller_token_file": "/x/token", "controller_ca_file": "cert.pem"}))
+            cfg = host.load_config(str(path))
+            self.assertEqual((cfg["key_file"], cfg["controller_token_file"]), (str(Path(d).resolve() / "aurix.key"), "/x/token"))
+            path.write_text("{}")
+            with self.assertRaises(SystemExit):
+                host.load_config(str(path))
+
+
 class EgressTests(unittest.TestCase):
     PUBLIC = [(2, 1, 6, "", ("93.184.215.14", 443))]
 

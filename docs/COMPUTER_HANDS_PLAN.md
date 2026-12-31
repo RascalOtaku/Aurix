@@ -3,8 +3,16 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to
 > implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** plan only. Nothing here is built, installed or running. Building waits for the owner's yes, and so does each
-item under "Steps that are the owner's".
+**Status:** tasks 1 to 7 are written, with tests against stand-ins (December 31, 2026). Nothing is installed or running, and it has not
+met a real controller, virtual machine or vision model. The items under "Steps that are the owner's" still wait. `docs/HANDS.md` describes
+the result; where it differs from the tasks below, the code went this way:
+
+- Only NOCA's computer controller is used. AURIX's desktop has an ordinary browser, opened by the agent.
+- AURIX's key is `AURIX_HANDS_HMAC_KEY` in `.env`, like GamePilot's, not a file.
+- An approval message points to the live page instead of carrying a picture. Pictures come at up to two a second while someone watches.
+- A mission that names no site is offline, and there a control without a readable name is Medium. Otherwise Blender would ask at every click.
+- Practice is a mission (`do: practice on your desktop`), not a script, and its days need not follow each other without a gap.
+- The regular job covers whatever is in the inbox folder, and reports in words.
 
 **Goal:** give AURIX its own computer to work on (see the screen, click, type, use a browser), let the owner watch it live
 from AURIX One, and let it do safe work there on a schedule.

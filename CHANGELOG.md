@@ -7,6 +7,10 @@ in `pyproject.toml` and `package.json`.
 ## [Unreleased]
 
 ### Added
+- **AURIX's hands** (`src/foundation/hands*.py`, `hands_agent/`, guide in `docs/HANDS.md`): a virtual desktop of its own, driven through
+  NVIDIA NOCA's computer controller and watched live at `/hands`. Every click and key passes the approval gate by what is on the screen;
+  passwords and cards are refused; `stop` pulls the plug on the machine. Regular jobs stay locked until practice tasks marked by code
+  pass on three days. Off by default, and not yet tried against a real controller.
 - `pi`: the Raspberry Pi's temperature, load, memory, uptime and pending Pi-hole updates, read through the Pi-hole API it
   already runs; AURIX warns (at most every 6 h) when the board reaches its temperature limit, since heat is what takes a Pi
   down, and it carries the house's DNS.

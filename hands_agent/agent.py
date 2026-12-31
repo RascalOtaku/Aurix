@@ -2,6 +2,7 @@
 """hands_agent/agent.py - runs on the PC that hosts AURIX's virtual desktop. See hands_agent/README.md.
 
     python agent.py check  config.json     compare the desktop's controls with what this code sends; changes nothing
+    python agent.py proxy  config.json     only the way out, opening nothing: for vm/verify_isolation.sh during setup
     python agent.py run    config.json     connect to AURIX and work (Ctrl+C stops it and switches the desktop off)
 
 It calls OUT to AURIX and nothing connects in. Every request is signed, every reply must be signed for exactly that request. It can only
@@ -353,11 +354,13 @@ def load_config(path: str) -> dict:
     for need in ("aurix_url", "key_file", "controller_token_file", "controller_ca_file"):
         if not cfg.get(need):
             raise SystemExit(f"{need} is missing in {path}")
+    for name in ("key_file", "controller_token_file", "controller_ca_file"):   # a bare name means: next to the config file
+        cfg[name] = str(Path(path).resolve().parent / Path(cfg[name]).expanduser())
     return cfg
 
 
 def _secret(path: str) -> str:
-    return Path(path).expanduser().read_text(encoding="utf-8").split()[0]
+    return Path(path).read_text(encoding="utf-8").split()[0]
 
 
 def connector(cfg: dict) -> Callable[[str], Noca]:
@@ -367,7 +370,7 @@ def connector(cfg: dict) -> Callable[[str], Noca]:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="AURIX hands: host agent")
-    ap.add_argument("command", choices=("check", "run"))
+    ap.add_argument("command", choices=("check", "proxy", "run"))
     ap.add_argument("config")
     args = ap.parse_args(argv)
     cfg, desktop = load_config(args.config), Desktop()
@@ -376,11 +379,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         wrong = noca.mismatches() if noca.ready() else ["the controls do not answer (is the desktop on?)"]
         print("\n".join("NO-GO  " + w for w in wrong) if wrong else "GO  the desktop's controls match this agent")
         return 1 if wrong else 0
+    bind, port = str(cfg.get("proxy_bind", "0.0.0.0")), int(cfg.get("proxy_port", 3128))
+    if args.command == "proxy":
+        ip = desktop.address()
+        Egress(bind, port, lambda client: client == ip)
+        print("the proxy is up and opens nothing - Ctrl+C ends it", flush=True)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            return 0
     key = bytes.fromhex(_secret(cfg["key_file"]))
     if len(key) < 32:
         raise SystemExit("the key must be at least 64 hex characters")
     agent = Agent(cfg, Relay(cfg["aurix_url"], key), desktop, connector(cfg))
-    agent.egress = Egress(cfg.get("proxy_bind", "0.0.0.0"), int(cfg.get("proxy_port", 3128)), lambda ip: bool(agent.mission) and ip == agent.address)
+    agent.egress = Egress(bind, port, lambda ip: bool(agent.mission) and ip == agent.address)
     print("connected side: calling", cfg["aurix_url"], "- Ctrl+C stops it", flush=True)
     try:
         agent.forever()

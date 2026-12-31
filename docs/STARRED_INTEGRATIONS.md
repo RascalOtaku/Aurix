@@ -22,6 +22,7 @@ Everything new is **opt-in**: nothing below starts, downloads or calls out until
 | [averygan/reclip](https://github.com/averygan/reclip) | Compose service `reclip`, built from a pinned commit **with an option-injection fix** (URLs are passed after `--`, http(s) only); dashboard link | `reclip/Dockerfile`, `docker-compose.yml` | `COMPOSE_PROFILES=extras` |
 | [bilawalsidhu/gods-eye-view](https://github.com/bilawalsidhu/gods-eye-view) | Already wired: isolated container + dashboard link | `gods_eye/` | — |
 | [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | Already wired: coding executor inside the mission sandbox | `src/foundation/openhands.py`, `mission_sandbox/` | — |
+| [NVIDIA/NOCA](https://github.com/NVIDIA/NOCA) (Apache-2.0; asked for, not a star) | The computer controller of AURIX's own virtual desktop, watched live at `/hands`; its planner, browser and terminal parts are not used | `hands_agent/`, `src/foundation/hands.py`, `docs/HANDS.md` | `AURIX_HANDS=1` |
 | [odysseus-dev/odysseus](https://github.com/odysseus-dev/odysseus) | Aurix's upstream | — | — |
 
 ### From nazirlouis's ADA projects (and the open-source pieces they point to)
