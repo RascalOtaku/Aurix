@@ -1768,6 +1768,28 @@ function stateHash(R) {
     G.toTitle(); SD.store.del(O.KEY); O.reset(); SD.audio.setVol(vol0);
   });
 
+  await test('graphics: lit bullets and street mist draw at night, switch off cleanly, and never touch the night', () => {
+    const G = SD.Game, O = SD.Opts, grab = () => Uint8Array.from(env.canvas.data), diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) n++; return n; };
+    SD.store.del(O.KEY); O.reset(); SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown');
+    G.start('story', {}); const R = G.run; for (let i = 0; i < 90; i++) G.stepFrame(SD.DT, SD.blankInput());
+    R.clock = 300; R.enemies = []; R.parts = []; R.flashes = []; R.floaters = []; R.decals = []; G.banner = null;   // the wave's title card is a shade over the street of its own
+    const shot = (x, col, o) => Object.assign({ x, y: R.p.y - 90, px: x, py: R.p.y, vx: 60, vy: 0, life: 2, owner: 'e', src: 0, col, dmg: 1 }, o);
+    R.bullets = [shot(R.p.x + 150, '#ffb060'), shot(R.p.x + 190, '#ff3ec8', { big: true })];
+    const n0 = JSON.stringify([R.bullets, R.t, R.p.hp]), fx0 = SD.fx; SD.fx = Object.assign(() => 0.5, { range: (a, b) => (a + b) / 2, int: (a, b) => (a + b) >> 1, pick: a => a[0] });
+    try {
+      const pic = (g, m) => { O.set('glow', g); O.set('mist', m); SD.R.cam.shake = 0; G.draw(); return grab(); };
+      const off = pic(1, 1), on = pic(0, 1), mist = pic(1, 0);
+      eq(diff(off, pic(1, 1)), 0, 'off draws the same town every time'); assert(diff(off, on) > 300, 'the glow shows: ' + diff(off, on)); assert(diff(off, mist) > 3000, 'the mist shows: ' + diff(off, mist));
+      // the heart of a hostile bullet is white with everything on, in the dark and in the mist
+      const all = pic(0, 0); for (const b of R.bullets) { const i = ((Math.round(b.y - 20 + SD.R.oy()) * SD.W) + Math.round(b.x + SD.R.ox())) * 4; assert(all[i] > 235 && all[i + 1] > 200 && all[i + 2] > 200, 'a bullet was hidden: ' + [all[i], all[i + 1], all[i + 2]]); }
+      R.clock = 0; eq(diff(pic(1, 1), pic(1, 0)), 0, 'no mist before dark');
+    } finally { SD.fx = fx0; }
+    eq(JSON.stringify([R.bullets, R.t, R.p.hp]), n0, 'drawing changed the run');
+    const night = () => { const r = new SD.Run({ seed: 777 }); autoplay(SD, r, 20, { god: true }); return stateHash(r); };
+    O.set('glow', 0); O.set('mist', 0); const a = night(); O.set('glow', 1); O.set('mist', 1); eq(night(), a, 'the same night either way');
+    G.toTitle(); G.state = 'title'; SD.UI.screen = 'options'; G.draw(); SD.UI.screen = 'title'; SD.store.del(O.KEY); O.reset(); SD.Ghost.set(true);
+  });
+
   await test('the old-timer: one word of advice the first time something comes up, never twice, never for what you already did', () => {
     const G = SD.Game, C = SD.Coach, O = SD.Opts, bl = () => SD.blankInput(), step = (o, n) => { for (let i = 0; i < (n || 1); i++) G.stepFrame(SD.DT, Object.assign(bl(), o || {})); };
     G.init(); SD.store.del(O.KEY); O.reset(); C.forget(); SD.Ghost.set(false); G.setPlayers(1); G.setMap('sundown'); SD.input.mode = 'kb';

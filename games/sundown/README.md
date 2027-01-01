@@ -123,6 +123,10 @@ things for comfort: SCREEN SHAKE (full, half or off), FLASHES (full, or soft, wh
 flashes and the flicker after midnight) and PAD RUMBLE. They are kept between visits, and none of them
 reach the simulation: a night plays out the same with them on or off.
 
+**Lit bullets and street mist.** Two more options, both on. LIT BULLETS draws every bullet again over the night,
+the mist and the weather, with a glow, and a dark ring and white heart on theirs. STREET MIST lays low banks
+that lamps and gunfire light up after dark. Bullets come last, so the mist can never hide one.
+
 **The old-timer.** On a first night an old hand says one line at the bottom of the screen when something
 first comes up: how to move and fire, the dash after the first bullet finds you, reloading before the
 cylinder runs dry, fanning the hammer, a full focus meter, a crowd worth a stick of dynamite, a second gun.
@@ -293,6 +297,7 @@ static/games/sundown/
   js/30-chart.js    the map of the night: the trail, the graves and the chapters drawn on one page
   js/31-options.js  options: music and sound, screen shake, flashes and rumble
   js/32-coach.js    the old-timer: one line of advice the first time something comes up
+  js/33-gfx.js      lit bullets and street mist, one option each; bullets are always drawn last
   js/99-main.js     boot
 games/sundown/tools/
   build_assets.py   pack zips -> scaled sprite sheets, recoloured outlaws, tiles, font, manifest

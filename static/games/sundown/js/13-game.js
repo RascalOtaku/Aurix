@@ -506,6 +506,7 @@ SD.Game = {
       });
     }
     Rr.flush();
+    if (SD.Gfx) SD.Gfx.mist(G, R);   // before the night, so the lamps light it
 
     // particles
     for (const q of R.parts) {
@@ -585,6 +586,7 @@ SD.Game = {
       if (e.d.rift) Rr.glow(e.d.ai === 'glitch' ? 'cyan' : 'pink', e.x, e.y - 18 - (e.d.lift || 0), e.boss ? 2.4 : 0.5, 0.25);
       if (e.marked) Rr.glow('fire', e.x, e.y - 20 - (e.d.lift || 0), 0.7, 0.3 + 0.15 * Math.sin(G.t * 6));
     }
+    if (SD.Gfx) SD.Gfx.bullets(G, R);   // last, over the dark and the weather: nothing hides a bullet
     if (R.feudE && SD.Feud) SD.Feud.drawOver(G, R);
     // damage numbers
     for (const f of R.floaters) {
