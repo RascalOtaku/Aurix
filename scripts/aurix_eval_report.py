@@ -103,6 +103,66 @@ def runs_of(evals: Path, tier: str) -> List[Dict[str, Any]]:
     return sorted(seen.values(), key=lambda r: r["ts"])
 
 
+def _named_misses(failed: Any, group: str = "") -> Iterator[Tuple[str, str, str]]:
+    """(group, id, reason) for every miss in a `failed` field, whether it is a list of ids, a list of items or a dict of either."""
+    if isinstance(failed, dict):
+        iid = failed.get("id") or failed.get("name") or failed.get("task")
+        if iid is not None and not isinstance(iid, (dict, list)):
+            why = " ".join(str(failed[k]) for k in ("error", "failure_class", "detail", "reason", "why") if failed.get(k))
+            yield str(failed.get("tier") or group), str(iid), why
+            return
+        for k, v in failed.items():
+            if isinstance(v, (dict, list)):
+                yield from _named_misses(v, str(k))
+            else:                                                       # {id: reason}
+                yield group, str(k), "" if v in (None, True, False) else str(v)
+    elif isinstance(failed, list):
+        for v in failed:
+            if isinstance(v, (dict, list)):
+                yield from _named_misses(v, group)
+            elif v is not None:
+                yield group, str(v), ""
+
+
+def split_rows(evals: Path, split: str) -> List[Dict[str, Any]]:
+    """Rows of data/evals/*.jsonl that score one named split (validation_history.jsonl), oldest first. Other splits are never returned."""
+    rows = [r for p in sorted(evals.glob("*.jsonl")) for r in _records(p) if isinstance(r, dict) and r.get("split") == split and "failed" in r]
+    return sorted(rows, key=lambda r: str(r.get("ts") or ""))
+
+
+def shape(v: Any, depth: int = 3) -> str:
+    """What a value looks like: names, types and sizes, with no text from inside it."""
+    if isinstance(v, dict):
+        if depth == 0:
+            return "{...}"
+        return "{" + ", ".join(f"{k}: {shape(x, depth - 1)}" for k, x in list(v.items())[:12]) + (", ..." if len(v) > 12 else "") + "}"
+    if isinstance(v, list):
+        return f"list of {len(v)}" + (f" {shape(v[0], depth - 1)}" if v and depth else "")
+    return str(v) if isinstance(v, (bool, int, float)) else type(v).__name__
+
+
+def split_report(rows: List[Dict[str, Any]], split: str) -> str:
+    last = rows[-1]
+    setup = ("subject", "lock_sha")                                     # another subject or another exam version is another test
+    same = [r for r in rows if all(r.get(k) == last.get(k) for k in setup)]
+    misses = [{(g, i): why for g, i, why in _named_misses(r.get("failed"))} for r in same]
+    out = [f"{split}: {len(rows)} runs recorded, {len(same)} with the newest setup · newest {str(last.get('ts'))[:16]}",
+           f"subject {json.dumps(last.get('subject'))[:120]} · exam version {str(last.get('lock_sha'))[:12]}",
+           f"tiers {json.dumps(last.get('tiers'))[:400]}", f"scores {json.dumps(last.get('scores'))[:400]}",
+           f"ran with {json.dumps(last.get('provenance'))[:600]}", "misses per run, oldest first: " + ", ".join(str(len(m)) for m in misses[-20:])]
+    others = Counter(json.dumps(r.get("subject"))[:60] for r in rows)
+    out.append("runs per subject: " + ", ".join(f"{k} {n}" for k, n in others.most_common(8)))
+    if not misses[-1]:
+        return mask("\n".join(out + ["`failed` names no item. Row layout: " + shape(last)]))
+    groups: Dict[str, List[str]] = defaultdict(list)
+    for (g, i), why in sorted(misses[-1].items()):
+        cause = cause_of({"error": why}) if why else "no reason was recorded"
+        groups[f"{g or 'ungrouped'}, {cause}"].append(f"- {i} (missed {sum((g, i) in m for m in misses)} of {len(same)})" + (f": {why[:200]}" if why else ""))
+    for name, lines in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        out += [f"\n## {name}: {len(lines)}", *lines]
+    return "\n".join(mask(x.replace("\n", " ") if x.startswith("- ") else x) for x in out)
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> Tuple[float, float]:
     if not n:
         return 0.0, 1.0
@@ -170,6 +230,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     runs = runs_of(evals, a.tier)[-max(1, a.runs):]
     print("Defined in: " + (", ".join(where_defined(root, a.tier)) or f"no file under src/ or evals/ names '{a.tier}'"))
+    rows = split_rows(evals, a.tier)
+    if rows:
+        print(split_report(rows[-max(1, a.runs) * 10:], a.tier))
+        return 0
     if not runs:
         print(f"No per-item results for '{a.tier}'. Files in data/evals:")
         for p in sorted(evals.rglob("*")):

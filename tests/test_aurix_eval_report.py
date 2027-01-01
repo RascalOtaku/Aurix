@@ -85,6 +85,32 @@ class Report(unittest.TestCase):
         self.assertIn("val_state.json", out)
         self.assertIn("score, of", out)
 
+    def split_run(self, ts, failed, split="val", **kw):
+        return {"ts": ts, "split": split, "subject": "as used", "lock_sha": "abc123", "tiers": {"code": [1, 3]}, "scores": {"code": 0.3},
+                "failed": failed, "provenance": {"model": "m"}, **kw}
+
+    def test_split_history_in_each_layout_a_failed_field_can_have(self):
+        for failed in (["a", "b"], {"code": ["a", "b"]}, {"code": {"a": "timeout", "b": "timeout"}}, [{"id": "a", "error": "x"}, {"id": "b"}]):
+            code, out = self.run_main({"validation_history.jsonl": [self.split_run("1", ["a"]), self.split_run("2", failed)]})
+            self.assertEqual(code, 0, failed)
+            self.assertEqual(sorted(ln.split()[1] for ln in out.splitlines() if ln.startswith("- ")), ["a", "b"], failed)
+
+    def test_split_history_counts_repeats_within_one_exam_version_only(self):
+        rows = [self.split_run("1", ["a"], lock_sha="old"), self.split_run("2", ["a"]), self.split_run("3", ["a", "b"])]
+        _, out = self.run_main({"validation_history.jsonl": rows})
+        self.assertIn("- a (missed 2 of 2)", out)
+        self.assertIn("- b (missed 1 of 2)", out)
+
+    def test_another_split_is_never_printed(self):
+        rows = [self.split_run("1", ["seen"]), self.split_run("2", ["SEALED-item"], split="test")]
+        _, out = self.run_main({"validation_history.jsonl": rows})
+        self.assertIn("- seen", out)
+        self.assertNotIn("SEALED", out)
+
+    def test_a_count_instead_of_names_prints_the_layout(self):
+        _, out = self.run_main({"validation_history.jsonl": [self.split_run("1", 28)]})
+        self.assertIn("failed: 28", out)
+
     def test_wrong_folder(self):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(rep.main(["--root", d]), 2)
